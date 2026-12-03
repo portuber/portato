@@ -9,11 +9,22 @@
 [![Go Version](https://img.shields.io/github/go-mod/go-version/portuber/portato)](go.mod)
 [![Codefactor](https://www.codefactor.io/repository/github/portuber/portato/badge)](https://www.codefactor.io/repository/github/portuber/portato)
 
+If you keep a handful of `ssh -L` / `ssh -D` commands running in forgotten
+terminal tabs, re-run them after every dropped connection and never quite know
+which ones are still alive, Portato replaces that with one managed list.
+
 **Portato** is an SSH port-forwarding manager with a TUI. It lets you turn
 individual SSH tunnels on and off, restart them, and watch their status from a
 single screen — either running standalone, or attached to a background daemon.
 
 <p align="center"><img src="docs/landing/assets/hero.gif" alt="Portato TUI demo" width="720"></p>
+
+- **One screen for every tunnel**: toggle, restart and watch live status in the TUI
+- **Background daemon** with automatic reconnect and optional autostart
+- **Local (`-L`), remote (`-R`) and SOCKS5 (`-D`)** tunnels, with jump hosts
+- **`portato import`** pulls existing forwards from `~/.ssh/config`; tags group them
+- **`portato install`** wires launchd, systemd --user or a Windows service
+- **One static binary, native SSH**: no system `ssh`, macOS / Linux / Windows
 
 The single binary works in several modes:
 
