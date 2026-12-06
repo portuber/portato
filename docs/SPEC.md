@@ -282,6 +282,28 @@ Implementations:
 | `GET`    | `/logs?name=`                     | recent in-memory log entries for a tunnel (Phase 11 TUI logs screen) |
 | `POST`   | `/tubers/{name}/accept-host`     | append the tunnel's pending unknown-host key + restart (Phase 11 TOFU) |
 | `GET`    | `/healthz`                        | liveness probe (smart-launcher); body `{"ok":true,"version":"<build version>"}` (`"dev"` on local builds) |
+| `GET`    | `/info`                           | daemon IPC version and active configuration path |
+
+`GET /info` uses the standard IPC bearer-token authentication. A missing or
+incorrect token returns `401` when authentication is enabled. A successful
+request returns `200` with this JSON body:
+
+```json
+{"protocol":1,"config_path":"/absolute/path/to/config.yaml"}
+```
+
+- `protocol` is the integer version of the entire daemon IPC contract, separate
+  from the build version in `/healthz`. Increment it for incompatible changes
+  to existing IPC behavior, such as removing an endpoint or changing the type
+  of a response field. Backward-compatible additions do not require a bump.
+- `config_path` is the absolute path of the configuration selected by the
+  running daemon, including a custom `--config` path. The response contains
+  metadata only and does not read or return the file's contents.
+
+Clients that require this metadata must treat `404` as an unsupported IPC
+contract. A `404` does not indicate that the daemon is down and must not
+trigger starting a second daemon. Clients should also reject protocol
+versions they do not support.
 
 `GET /events` (Phase 9) is a `text/event-stream`: the daemon subscribes a
 client to the Engine's event broker and writes a signal-only `data: {}` frame
