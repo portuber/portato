@@ -297,8 +297,10 @@ request returns `200` with this JSON body:
   to existing IPC behavior, such as removing an endpoint or changing the type
   of a response field. Backward-compatible additions do not require a bump.
 - `config_path` is the absolute path of the configuration selected by the
-  running daemon, including a custom `--config` path. The response contains
-  metadata only and does not read or return the file's contents.
+  running daemon, including a custom `--config` path. Path components may be
+  preserved when collapsing them would change which file the path names.
+  The response contains metadata only and does not read or return the file's
+  contents.
 
 Clients that require this metadata must treat `404` as an unsupported IPC
 contract. A `404` does not indicate that the daemon is down and must not

@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -991,7 +993,7 @@ func ensureNotRunning(markerPath, socketPath string, activated bool) error {
 const ipcProtocolVersion = 1
 
 func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
-	path, err := filepath.Abs(config.ExpandTilde(s.cfgPath))
+	path, err := absoluteConfigPath(s.cfgPath)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "resolve config path: %v", err)
 		return
@@ -1000,4 +1002,19 @@ func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
 		Protocol   int    `json:"protocol"`
 		ConfigPath string `json:"config_path"`
 	}{Protocol: ipcProtocolVersion, ConfigPath: path})
+}
+
+func absoluteConfigPath(path string) (string, error) {
+	path = config.ExpandTilde(path)
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Abs(path)
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(dir, "/") + "/" + path, nil
 }
