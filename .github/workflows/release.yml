@@ -11,6 +11,10 @@ permissions:
 jobs:
   release:
     name: goreleaser
+    # Publish only from the upstream repository. The workflow also runs in a
+    # fork that pushes a "v*" tag, where the default token would let
+    # goreleaser publish binaries under this project's name and channel.
+    if: github.repository == 'portuber/portato'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
