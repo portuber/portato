@@ -28,6 +28,27 @@ jobs:
       - name: go test
         run: go test ./... -race
 
+  macos-test:
+    # macOS is a first-class platform, but the suite only ever ran on Linux:
+    # the darwin-only test files (internal/service) never executed in CI, and
+    # the runtime.GOOS branches elsewhere (socket discovery, fd hand-off, the
+    # launchd service) took the Linux path. The hosted image is Apple Silicon,
+    # so Intel macOS stays compile-only (build-all): GitHub offers no free
+    # Intel runner.
+    name: vet + test (macos)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./... -race
+
   lint:
     # Enforces the same .golangci.yml that `make lint` runs locally (phase 33):
     # predeclared (no builtin shadowing) + gocyclo (min 15). CI never ran lint
