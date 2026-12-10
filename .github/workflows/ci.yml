@@ -36,6 +36,7 @@ jobs:
     # so Intel macOS stays compile-only (build-all): GitHub offers no free
     # Intel runner.
     name: vet + test (macos)
+    if: ${{ vars.PAUSE_MACOS_CI == '' }}
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
