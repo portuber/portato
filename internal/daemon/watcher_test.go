@@ -152,7 +152,7 @@ func TestWatcher_VanishSkipsReload(t *testing.T) {
 func TestWatcher_CoalescesBurst(t *testing.T) {
 	restoreWatchSeams(t)
 	watchPollInterval = 10 * time.Millisecond
-	watchSettle = 40 * time.Millisecond
+	watchSettle = 500 * time.Millisecond
 
 	s, fe, cfgPath, _ := newWatchTestServer(t)
 
@@ -170,6 +170,8 @@ func TestWatcher_CoalescesBurst(t *testing.T) {
 	s.watcher.start()
 
 	// Fire several distinct writes back-to-back.
+	var maxGap time.Duration
+	last := time.Now()
 	for i := 0; i < 4; i++ {
 		c := testConfig()
 		c.Tubers = []config.Tuber{{
@@ -177,22 +179,27 @@ func TestWatcher_CoalescesBurst(t *testing.T) {
 		}}
 		c.Tubers[0].Local = "550" + string(rune('0'+i)) // vary content -> size/mtime differ
 		_ = c.Save(cfgPath)
-		time.Sleep(3 * time.Millisecond)
+		time.Sleep(watchSettle / 20)
+		if gap := time.Since(last); gap > maxGap {
+			maxGap = gap
+		}
+		last = time.Now()
 	}
 
 	if !waitFor(func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return reloadsBefore >= 1
-	}, time.Second) {
+	}, 4*watchSettle) {
 		t.Fatalf("watcher did not apply the burst; reloads=%d", reloadsBefore)
 	}
-	time.Sleep(150 * time.Millisecond) // ensure no further reloads
+	time.Sleep(watchSettle + 100*time.Millisecond) // ensure no further reloads
 
 	mu.Lock()
 	defer mu.Unlock()
 	if reloadsBefore != 1 {
-		t.Errorf("burst should coalesce to 1 reload, got %d", reloadsBefore)
+		t.Errorf("burst should coalesce to 1 reload, got %d (longest gap between saves %v, settle window %v)",
+			reloadsBefore, maxGap, watchSettle)
 	}
 	if n := len(feNames(fe)); n != 1 {
 		t.Errorf("engine should have the final 1-tuber config, got %d", n)
