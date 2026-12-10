@@ -15,8 +15,10 @@ The version number is a contract over the **user-facing** surfaces:
 
 Explicitly **not** part of the contract (free to change in any release):
 
-- The daemon **IPC** (`/tubers…` routes, JSON shapes) — internal to the binary;
-  both sides ship together.
+- The daemon **IPC** (`/tubers…` routes, JSON shapes) — it carries a version of
+  its own: `protocol` in the `GET /info` response is bumped on incompatible
+  changes, so a client that ships separately can detect a daemon it does not
+  support (see the IPC section in [`SPEC.md`](./SPEC.md)).
 - The **importable Go API** — everything lives under `internal/` (Go enforces
   non-importability); portato is a CLI, not a library.
 - **TUI internals** (keybindings are a feature, see below).
@@ -27,6 +29,7 @@ Explicitly **not** part of the contract (free to change in any release):
   user-facing behaviour, no config/CLI change.
 - **MINOR** `x.Y.0` — new, backward-compatible user-facing behaviour: a new
   config field, CLI flag/command, tunnel type, or TUI feature. Additive only.
+  A new daemon IPC endpoint counts as well.
 - **MAJOR** `X.0.0` — a breaking change to the stability surface: a removed or
   renamed config key/field, command or flag, or an incompatible semantic change.
 
