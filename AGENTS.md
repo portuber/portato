@@ -121,7 +121,11 @@ Reading it is allowed without a prompt where a local
 this session is not — changes there land in its own session. When the
 daemon IPC contract changes (`internal/daemon/server.go`,
 `internal/forward/state.go`), remember that `portato-vscode/src/types.ts`
-mirrors it and needs a matching update in that repo.
+mirrors it and needs a matching update in that repo. An incompatible change
+(a removed endpoint, a renamed or retyped response field) also means bumping
+`ipcProtocolVersion` in `internal/daemon/server.go`: clients read it from
+`GET /info` as the version of the whole contract. Backward-compatible
+additions leave it as is (see the `/info` notes in `docs/SPEC.md`).
 
 ## Current focus
 
