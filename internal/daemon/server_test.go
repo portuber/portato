@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -27,10 +28,11 @@ import (
 // fakeEngine is a tuberer stand-in: it flips in-memory states instead of
 // opening SSH connections, so daemon HTTP/persistence logic is deterministic.
 type fakeEngine struct {
-	mu     sync.Mutex
-	states map[string]forward.State
-	cfg    *config.Config
-	subs   map[chan struct{}]struct{}
+	mu            sync.Mutex
+	states        map[string]forward.State
+	cfg           *config.Config
+	subs          map[chan struct{}]struct{}
+	subscribeHook func()
 }
 
 func newFakeEngine(cfg *config.Config) *fakeEngine {
@@ -91,6 +93,9 @@ func (f *fakeEngine) StopAll()                                   {}
 // Subscribe mimics the real Engine broker for SSE tests. broadcast() fans a
 // signal out to every active subscriber (drop-old).
 func (f *fakeEngine) Subscribe() (<-chan struct{}, func()) {
+	if f.subscribeHook != nil {
+		f.subscribeHook()
+	}
 	ch := make(chan struct{}, 16)
 	f.mu.Lock()
 	if f.subs == nil {
@@ -467,6 +472,56 @@ func TestServer_EventsClientDisconnectUnsubscribes(t *testing.T) {
 		return len(fe.subs) == 0
 	}, time.Second) {
 		t.Fatalf("subscriber not removed after client disconnect")
+	}
+}
+
+func TestServer_EventsSubscribesBeforeInitialFrame(t *testing.T) {
+	_, fe, c, _ := newEventServer(t)
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	fe.subscribeHook = func() {
+		close(entered)
+		<-release
+	}
+
+	type connected struct {
+		body io.ReadCloser
+		err  error
+	}
+	got := make(chan connected, 1)
+	go func() {
+		rc, err := c.Events(context.Background())
+		got <- connected{body: rc, err: err}
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Subscribe was not entered")
+	}
+	servedEarly := false
+	select {
+	case <-got:
+		servedEarly = true
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	if servedEarly {
+		t.Fatal("client was served the initial frame before Subscribe returned")
+	}
+
+	select {
+	case conn := <-got:
+		if conn.err != nil {
+			t.Fatal(conn.err)
+		}
+		defer conn.body.Close()
+		if frame := readSSEFrame(t, bufio.NewReader(conn.body)); !strings.HasPrefix(frame, "data:") {
+			t.Fatalf("initial frame = %q, want a data frame", frame)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no initial frame after Subscribe returned")
 	}
 }
 

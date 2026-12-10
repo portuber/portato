@@ -456,6 +456,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
+	ch, unsub := s.engine.Subscribe()
+	defer unsub()
+
 	// Flush one frame immediately so a freshly attached client knows the
 	// stream is live and can do an initial List() + redraw without waiting.
 	writeEvent := func(frame string) bool {
@@ -468,9 +471,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if !writeEvent("data: {}") {
 		return
 	}
-
-	ch, unsub := s.engine.Subscribe()
-	defer unsub()
 
 	heartbeat := time.NewTicker(eventHeartbeat)
 	defer heartbeat.Stop()
