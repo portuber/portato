@@ -37,7 +37,7 @@ jobs:
     # Intel runner.
     name: vet + test (macos)
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
