@@ -1004,6 +1004,11 @@ func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
 	}{Protocol: ipcProtocolVersion, ConfigPath: path})
 }
 
+// absoluteConfigPath reports the configured path as an absolute one. On unix
+// a relative path is appended to the working directory by hand, never with
+// filepath.Join or filepath.Abs: the kernel resolves ".." after a symlink
+// physically, so "link/../a.yaml" can name a different file than the cleaned
+// "a.yaml", and /info has to report the file the daemon loaded.
 func absoluteConfigPath(path string) (string, error) {
 	path = config.ExpandTilde(path)
 	if filepath.IsAbs(path) {
