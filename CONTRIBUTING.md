@@ -43,6 +43,15 @@ courtesy note. That is never a rejection of the person or the idea: reopen it
 or open a fresh one (usually after a rebase) and it will be re-reviewed. If
 you simply need more time, a one-line comment saying so keeps the PR open.
 
+## Merging
+
+Pull requests land on `main` as one **squash commit** each, so that `main`
+reads as one commit per change and the release notes carry one line per
+change. On your branch, commit however is convenient (fixups, review rounds,
+work in progress): everything collapses into that single commit. The
+maintainer does the merge and uses the PR title as the commit subject, so
+write the title as a Conventional Commit, e.g. `fix(daemon): ...`.
+
 ## Licensing
 
 Portato is MIT-licensed (see [LICENSE](./LICENSE)). By submitting a pull request
