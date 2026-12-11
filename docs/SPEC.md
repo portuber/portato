@@ -60,6 +60,9 @@ portato disable <name> -> CLI: disable a tunnel on the daemon
 portato restart <name> -> CLI: restart a tunnel
 portato reload         -> CLI: force the running daemon to re-read config.yaml (Phase 28)
 portato stop           -> CLI: gracefully stop the running daemon — SIGTERM via the marker PID (Phase 27)
+portato mcp            -> stdio MCP server (JSON-RPC 2.0, hand-written protocol layer, no MCP SDK in the
+                           binary). Exposes read-only tools (`list_tubers`, `get_tuber_logs`) backed by
+                           the running daemon; never starts the daemon (Phase 61)
 portato socket-path    -> CLI: print where the daemon IPC socket and token file live plus the binary
                            version (client discovery precedence: --socket/PORTATO_SOCKET -> marker ->
                            runtime path; computed without a running daemon). `--json`: one JSON document

@@ -44,6 +44,7 @@ The single binary works in several modes:
 | `portato set <name>`        | Update only the given fields of a tunnel (everything else carries over untouched) |
 | `portato rm <name>`         | Remove a tunnel (asks unless `--yes`) |
 | `portato stop`               | Stop the running daemon (graceful, via SIGTERM)                     |
+| `portato mcp`                | Run a stdio MCP server exposing read-only tuber tools (`list_tubers`, `get_tuber_logs`) |
 | `portato install`            | Install system autostart (launchd / systemd --user / SCM on Windows)|
 | `portato uninstall`          | Remove system autostart                                             |
 | `portato add-identity <path>`| Cache a passphrase for a passphrase-protected SSH key (OS keyring)  |
@@ -161,6 +162,81 @@ install` for autostart); `portato logs` reads the log file and works without
 one. Creating and removing tunnels (`portato add` / `set` / `rm`) is left to
 the user: `--socks5-pass` takes a password on the command line, and `rm`
 removes a tunnel for good.
+
+#### MCP server (`portato mcp`)
+
+`portato mcp` runs a stdio Model Context Protocol server exposing read-only
+tools (`list_tubers`, `get_tuber_logs`) backed by the running daemon. It never
+starts the daemon and never exposes secrets, host-key acceptance, raw config,
+or tunnel deletion.
+
+**Claude Code** (`.mcp.json` or `claude mcp add portato -- portato mcp`):
+
+```json
+{
+  "mcpServers": {
+    "portato": {
+      "command": "portato",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**Cursor** (`.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "portato": {
+      "command": "portato",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**VS Code** (`.vscode/mcp.json`):
+
+```json
+{
+  "servers": {
+    "portato": {
+      "type": "stdio",
+      "command": "portato",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**Zed** (`settings.json`):
+
+```json
+{
+  "context_servers": {
+    "portato": {
+      "command": {
+        "path": "portato",
+        "args": ["mcp"]
+      }
+    }
+  }
+}
+```
+
+**opencode** (`opencode.json`):
+
+```json
+{
+  "mcp": {
+    "portato": {
+      "type": "local",
+      "command": ["portato", "mcp"]
+    }
+  }
+}
+```
 
 ## Shell completion
 

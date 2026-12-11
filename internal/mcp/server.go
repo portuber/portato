@@ -1,0 +1,320 @@
+package mcp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"sync"
+
+	"github.com/portuber/portato/internal/forward"
+	routelog "github.com/portuber/portato/internal/log"
+)
+
+const (
+	protocolLatest = "2025-06-18"
+	serverName     = "portato"
+
+	codeParseError     = -32700
+	codeInvalidRequest = -32600
+	codeMethodNotFound = -32601
+	codeInvalidParams  = -32602
+	codeInternalError  = -32603
+)
+
+var supportedVersions = map[string]bool{
+	"2024-11-05": true,
+	"2025-03-26": true,
+	"2025-06-18": true,
+}
+
+type DaemonClient interface {
+	List() ([]forward.Status, error)
+	Logs(name string) ([]routelog.Entry, error)
+}
+
+type Options struct {
+	In      io.Reader
+	Out     io.Writer
+	Version string
+	Dial    func() (DaemonClient, error)
+}
+
+type Server struct {
+	in          io.Reader
+	out         io.Writer
+	version     string
+	dial        func() (DaemonClient, error)
+	tools       []toolDef
+	toolsByName map[string]toolDef
+
+	writeMu sync.Mutex
+
+	mu                sync.Mutex
+	inflight          map[string]context.CancelFunc
+	negotiatedVersion string
+}
+
+type rpcRequest struct {
+	JSONRPC string           `json:"jsonrpc"`
+	ID      *json.RawMessage `json:"id"`
+	Method  string           `json:"method"`
+	Params  json.RawMessage  `json:"params"`
+}
+
+type rpcResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type initializeParams struct {
+	ProtocolVersion string `json:"protocolVersion"`
+}
+
+type initializeResult struct {
+	ProtocolVersion string             `json:"protocolVersion"`
+	Capabilities    serverCapabilities `json:"capabilities"`
+	ServerInfo      serverInfo         `json:"serverInfo"`
+}
+
+type serverCapabilities struct {
+	Tools *toolsCapability `json:"tools,omitempty"`
+}
+
+type toolsCapability struct {
+	ListChanged bool `json:"listChanged"`
+}
+
+type serverInfo struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+type cancelledParams struct {
+	RequestID json.RawMessage `json:"requestId"`
+}
+
+func New(opts Options) *Server {
+	s := &Server{
+		in:                opts.In,
+		out:               opts.Out,
+		version:           opts.Version,
+		dial:              opts.Dial,
+		toolsByName:       make(map[string]toolDef),
+		inflight:          make(map[string]context.CancelFunc),
+		negotiatedVersion: protocolLatest,
+	}
+	s.registerTools()
+	return s
+}
+
+func (s *Server) Serve(ctx context.Context) error {
+	br := bufio.NewReader(s.in)
+	var wg sync.WaitGroup
+
+	for {
+		if ctx.Err() != nil {
+			s.cancelAll()
+			wg.Wait()
+			return nil
+		}
+		line, err := br.ReadBytes('\n')
+		if len(line) > 0 {
+			s.handleLine(ctx, line, &wg)
+		}
+		if err != nil {
+			wg.Wait()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+func (s *Server) handleLine(ctx context.Context, raw []byte, wg *sync.WaitGroup) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return
+	}
+
+	var req rpcRequest
+	if err := json.Unmarshal(trimmed, &req); err != nil {
+		s.writeError(json.RawMessage("null"), codeParseError, "parse error")
+		return
+	}
+	if req.JSONRPC != "2.0" || req.Method == "" {
+		if req.ID != nil {
+			s.writeError(*req.ID, codeInvalidRequest, "invalid request")
+		}
+		return
+	}
+	if req.ID == nil {
+		s.handleNotification(req)
+		return
+	}
+
+	id := append(json.RawMessage(nil), (*req.ID)...)
+	if req.Method == "initialize" {
+		res, rpcErr := s.handleInitialize(req.Params)
+		if rpcErr != nil {
+			s.writeError(id, rpcErr.Code, rpcErr.Message)
+			return
+		}
+		s.writeResult(id, res)
+		return
+	}
+
+	idKey := string(bytes.TrimSpace(id))
+	reqCtx, cancel := context.WithCancel(ctx)
+	s.registerInflight(idKey, cancel)
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer s.finishInflight(idKey, cancel)
+		res, rpcErr := s.dispatch(reqCtx, req)
+		if reqCtx.Err() != nil {
+			return
+		}
+		if rpcErr != nil {
+			s.writeError(id, rpcErr.Code, rpcErr.Message)
+			return
+		}
+		s.writeResult(id, res)
+	}()
+}
+
+func (s *Server) handleNotification(req rpcRequest) {
+	if req.Method != "notifications/cancelled" {
+		return
+	}
+	var p cancelledParams
+	if err := json.Unmarshal(req.Params, &p); err != nil {
+		return
+	}
+	idKey := string(bytes.TrimSpace(p.RequestID))
+	if idKey == "" {
+		return
+	}
+	s.mu.Lock()
+	cancel, ok := s.inflight[idKey]
+	s.mu.Unlock()
+	if ok {
+		cancel()
+	}
+}
+
+func (s *Server) dispatch(ctx context.Context, req rpcRequest) (any, *rpcError) {
+	switch req.Method {
+	case "initialize":
+		return s.handleInitialize(req.Params)
+	case "ping":
+		return struct{}{}, nil
+	case "tools/list":
+		return s.handleToolsList(), nil
+	case "tools/call":
+		return s.handleToolsCall(ctx, req.Params)
+	default:
+		return nil, &rpcError{Code: codeMethodNotFound, Message: "method not found: " + req.Method}
+	}
+}
+
+func (s *Server) handleInitialize(raw json.RawMessage) (any, *rpcError) {
+	var p initializeParams
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, &rpcError{Code: codeInvalidParams, Message: "invalid initialize params"}
+		}
+	}
+	ver := negotiateVersion(p.ProtocolVersion)
+	s.mu.Lock()
+	s.negotiatedVersion = ver
+	s.mu.Unlock()
+
+	return initializeResult{
+		ProtocolVersion: ver,
+		Capabilities: serverCapabilities{
+			Tools: &toolsCapability{ListChanged: false},
+		},
+		ServerInfo: serverInfo{
+			Name:    serverName,
+			Version: s.version,
+		},
+	}, nil
+}
+
+func negotiateVersion(clientVersion string) string {
+	if supportedVersions[clientVersion] {
+		return clientVersion
+	}
+	return protocolLatest
+}
+
+func (s *Server) supportsStructured() bool {
+	s.mu.Lock()
+	ver := s.negotiatedVersion
+	s.mu.Unlock()
+	return ver >= "2025-06-18"
+}
+
+func (s *Server) registerInflight(idKey string, cancel context.CancelFunc) {
+	s.mu.Lock()
+	s.inflight[idKey] = cancel
+	s.mu.Unlock()
+}
+
+func (s *Server) finishInflight(idKey string, cancel context.CancelFunc) {
+	cancel()
+	s.mu.Lock()
+	delete(s.inflight, idKey)
+	s.mu.Unlock()
+}
+
+func (s *Server) cancelAll() {
+	s.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(s.inflight))
+	for _, cancel := range s.inflight {
+		cancels = append(cancels, cancel)
+	}
+	s.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (s *Server) writeResult(id json.RawMessage, result any) {
+	s.writeResponse(rpcResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Result:  result,
+	})
+}
+
+func (s *Server) writeError(id json.RawMessage, code int, message string) {
+	s.writeResponse(rpcResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Error:   &rpcError{Code: code, Message: message},
+	})
+}
+
+func (s *Server) writeResponse(resp rpcResponse) {
+	data, err := json.Marshal(resp)
+	if err != nil {
+		return
+	}
+	data = append(data, '\n')
+	s.writeMu.Lock()
+	_, _ = s.out.Write(data)
+	s.writeMu.Unlock()
+}

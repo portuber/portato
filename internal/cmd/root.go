@@ -47,6 +47,7 @@ Modes:
   portato restart    restart a tuber
   portato reload    reload the config on the running daemon
   portato stop       stop the running daemon
+  portato mcp        stdio MCP server for AI agents (read-only)
   portato install    install system autostart (launchd / systemd --user)
   portato uninstall  remove system autostart
 
@@ -215,6 +216,7 @@ func Execute() error {
 		restartCmd,
 		reloadCmd,
 		stopCmd,
+		mcpCmd,
 		installCmd,
 		uninstallCmd,
 		forwardCmd,
