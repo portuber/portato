@@ -42,7 +42,7 @@ The protocol layer is written by hand and the binary takes no MCP SDK. That is a
 - [x] The official go-sdk client completes a session against `portato mcp` in a test: connect, `tools/list`, both tools, `ping`, clean exit.
 - [x] No MCP SDK reaches the binary: `go list -deps ./cmd/portato` lists no `modelcontextprotocol` package, and the stripped release build grows by at most 300 KB per platform on darwin/arm64 and linux/amd64 (the spike measured +51 KB and +29 KB); the figures are recorded under Technical details.
 - [x] `GOTOOLCHAIN=go1.26.12 govulncheck ./...` exits 0.
-- [ ] Run against a real client outside the test suite (the MCP Inspector from the CLI, and an editor client by the maintainer); what was run, the negotiated protocol version and the outcome are noted under Technical details.
+- [x] Run against a real client outside the test suite (the MCP Inspector from the CLI, and an editor client by the maintainer); what was run, the negotiated protocol version and the outcome are noted under Technical details.
 - [x] README and SPEC are updated.
 - [x] `make fmt && make vet && make test && make lint` clean.
 
@@ -115,4 +115,9 @@ npx @modelcontextprotocol/inspector --cli ./bin/portato mcp -- --method tools/li
   - The signal path is not exercised: the Inspector's client ends the server by closing stdin (see "How a session ends").
   - The CLI has no `ping`; through a real client `ping` is covered by the conformance test only.
   - One more run, counts only, against the maintainer's real daemon with their permission (a build of the same production code): 14 tubers, 6 connected and 8 off, equal to `list --json` in the counts. Its ring held 8 Info lines and nothing below Info, so the Info filter was not observable there.
-  - Not done yet: an editor client by the maintainer. That is what keeps the last unchecked DoD item open.
+- **Editor client: opencode v2.5.1**, run 2026-12-11 from the maintainer's global config (`mcp.servers.portato`: `type: local`, the absolute path of the `bin/portato` dev build of HEAD `6e4c721`, `protocol: legacy`), against the maintainer's real daemon. opencode took the entry up when the file was saved, without a restart: its log shows four connections within 50 ms, one per open directory by its documentation for local servers, and none failed; `opencode mcp list` shows `portato connected`.
+  - Called through opencode's own client by the agent in an open session, at the maintainer's request and read as counts only: two tools listed with their schemas; `list_tubers` returned 14 tubers, 6 connected and 8 off, equal to `portato list --json`; `get_tuber_logs` with `lines=5` returned 1 entry, Info.
+  - opencode checks arguments against `inputSchema` before it sends them. `lines: 0` was refused with a message that names the argument ("Expected a value greater than or equal to 1"), and an unknown key did not reach the server: the call returned a normal result, where the Inspector gets the tool error. The server's own argument errors thus stand behind the client's check.
+  - In a new session the maintainer asked which tubers are up through `portato mcp` and was satisfied with the answer (their report; the answer stayed with them).
+  - The negotiated revision is not written to opencode's log. With `protocol: legacy` opencode speaks revisions up to 2025-11-25 by its documentation; the server answers 2025-06-18 to whatever is requested, and opencode accepted the session.
+  - Not observed: how opencode stops the server (stdin or a signal), and whether the new session ran on one of the four connections from the reload or started a server of its own (those four were the only server processes running afterwards).
