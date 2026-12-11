@@ -24,7 +24,7 @@ The protocol layer is written by hand and the binary takes no MCP SDK. That is a
 - [x] `portato mcp` (`internal/cmd/mcp.go`): stdio only; the root `--socket` flag applies; a flag error is reported on stderr with nothing on stdout, so stdout carries protocol frames only (`--help` prints there, as in every other subcommand).
 - [x] SIGTERM and SIGINT end the session: the in-flight requests are cancelled and the process exits 0, as on EOF.
 - [x] Tool `list_tubers`: name, type, state, local and remote address, error, tags, and a pending unknown host key as host + fingerprint (never the ready-to-append `known_hosts` line). The structured result is `{"tubers": [...]}`.
-- [x] Tool `get_tuber_logs`: `name` required, `lines` default 50 and capped at 200; entries below Info are dropped, because the daemon's log ring captures Debug lines that name the destination of every connection. The structured result is `{"lines": [...]}`.
+- [x] Tool `get_tuber_logs`: `name` required, `lines` default 50 and capped at 200; entries below Info are dropped, because the daemon's log ring captures Debug lines that name the destination of every connection. The structured result is `{"lines": [...]}`. A name that no tuber has is a tool error, not an empty list.
 - [x] `structuredContent` is an object at the top level and conforms to the tool's output schema; the same JSON is sent as one text block for clients without structured output.
 - [x] With no daemon running the server still starts and every tool returns a tool error carrying the daemon-down hint; the server never starts the daemon.
 - [x] Protocol tests: version negotiation, every method, unknown method and unknown tool, malformed frames, invalid arguments, numeric and string IDs each answered once, concurrent requests answered in the order the calls finish, cancellation while a request is in flight and right behind it (a cancellation for an unknown or a finished request is ignored), EOF on stdin, SIGTERM and SIGINT through a helper process, and nothing but frames on stdout.
@@ -86,14 +86,14 @@ npx @modelcontextprotocol/inspector --cli ./bin/portato mcp -- --method tools/li
 - **Errors.** An invalid argument is a tool error, not a protocol error. The 2025-11-25 revision (SEP-1303) asks for it so that a model can correct itself, and the 2025-06-18 schema says the same in the description of `isError`: a model may never see a protocol error.
 - **No IPC change.** `ipcProtocolVersion` stays at 1 and `portato-vscode/src/types.ts` needs no update.
 - **Log source.** The daemon's ring over `GET /logs` (what the TUI `l` view shows), not the log file: `routelog.Entry` carries `Level`, so the Info filter is one comparison. The ring keeps the last 2000 entries of the whole daemon.
-- **An unknown tuber name in `get_tuber_logs`** returns `{"lines":[]}`, not an error. `GET /logs?name=` filters the daemon's ring and does not know which names exist, so an unknown name looks exactly like a tuber that has logged nothing at Info or above. Left as is in this phase; an agent that needs to tell the two apart calls `list_tubers` first.
+- **An unknown tuber name in `get_tuber_logs` is a tool error.** `GET /logs?name=` filters the daemon's ring and does not know which names exist, so for the daemon an unknown name looks exactly like a tuber that has logged nothing at Info or above, and the tool at first returned `{"lines":[]}` for both. Left that way, a mistyped name (`prod_db` for `prod-db`) would read as "no errors in the logs" for a tuber that does not exist. The tool now reads the tuber list first, the same `GET /tubers` that `list_tubers` reads, and answers `argument "name": no tuber is named "..." (call list_tubers for the names)`. No daemon or IPC change; the price is one more local request per call. A tuber that exists but has no line at Info or above still returns `{"lines":[]}`, and the name is matched exactly.
 - **Annotations are set explicitly.** Both tools carry `readOnlyHint: true`; a tool without annotations is treated as destructive by some clients.
 - **EOF on stdin** ends the session: requests already read are answered, then the process exits 0.
-- **Final binary size (Phase 61 implementation).** Measured 2026-12-11 on HEAD `6e4c721` with `CGO_ENABLED=0`, `-trimpath`, `-ldflags '-s -w'`, `GOTOOLCHAIN=go1.26.12`:
+- **Final binary size (Phase 61 implementation).** Measured 2026-12-11 on HEAD `fbd8ce3` with `CGO_ENABLED=0`, `-trimpath`, `-ldflags '-s -w'`, `GOTOOLCHAIN=go1.26.12`:
   - `darwin/arm64`: 13,619,426 bytes (+51,712 bytes / +50.5 KB vs baseline 13,567,714)
   - `linux/amd64`: 14,684,322 bytes (+49,152 bytes / +48.0 KB vs baseline 14,635,170)
   - `go list -deps ./cmd/portato | grep -c modelcontextprotocol`: `0`
-- **Real client from the CLI: MCP Inspector 2.19.0**, run 2026-12-11 as `npx @modelcontextprotocol/inspector --cli` on Node 26.14.0 against a release-flag build of HEAD `6e4c721`, first with a scratch daemon (its own config, state and socket; three tubers, two of them connected through the `internal/sshtest` fixture) and then with that daemon stopped. The server exited 0 in every case. The Inspector asks for 2025-11-25 and accepts the 2025-06-18 the server answers.
+- **Real client from the CLI: MCP Inspector 2.19.0**, run 2026-12-11 as `npx @modelcontextprotocol/inspector --cli` on Node 26.14.0 against a release-flag build of HEAD `fbd8ce3`, first with a scratch daemon (its own config, state and socket; three tubers, two of them connected through the `internal/sshtest` fixture) and then with that daemon stopped. The server exited 0 in every case. The Inspector asks for 2025-11-25 and accepts the 2025-06-18 the server answers.
 
   | Case | Inspector exit | Outcome |
   |------|----------------|---------|
@@ -101,7 +101,8 @@ npx @modelcontextprotocol/inspector --cli ./bin/portato mcp -- --method tools/li
   | `tools/list`, also with `--strict` | 0 | both tools with schemas and annotations, no portability remark |
   | `list_tubers` | 0 | equal to `portato list --json` of the same daemon in all nine fields the tool exposes; `structuredContent` equal to the text block |
   | `get_tuber_logs`, `lines=5` for one tuber (ring: 3 Debug, 2 Info) and the default for another (ring: 2 Debug, 2 Info) | 0 | 2 entries each, all Info |
-  | `get_tuber_logs` for an unknown name | 0 | `{"lines":[]}` |
+  | `get_tuber_logs` for an unknown name, also one spelled in another case | 5 | tool error: `argument "name": no tuber is named "..." (call list_tubers for the names)` |
+  | `get_tuber_logs` for a tuber that exists and has nothing at Info or above | 0 | `{"lines":[]}` |
   | `lines=0`, an unknown argument, a numeric `name`, a string `lines`, no arguments | 5 | tool error naming the argument |
   | `lines=abc` as a typed argument | 1 | refused against `inputSchema` before anything is sent |
   | an unknown tool | 5 | the Inspector looks the name up in `tools/list` and sends no call, so -32602 is covered by the tests only |
@@ -121,3 +122,4 @@ npx @modelcontextprotocol/inspector --cli ./bin/portato mcp -- --method tools/li
   - In a new session the maintainer asked which tubers are up through `portato mcp` and was satisfied with the answer (their report; the answer stayed with them).
   - The negotiated revision is not written to opencode's log. With `protocol: legacy` opencode speaks revisions up to 2025-11-25 by its documentation; the server answers 2025-06-18 to whatever is requested, and opencode accepted the session.
   - Not observed: how opencode stops the server (stdin or a signal), and whether the new session ran on one of the four connections from the reload or started a server of its own (those four were the only server processes running afterwards).
+  - That build predates the tuber-name check of `fbd8ce3`: the servers opencode had started still ran it. Through opencode the unknown name is not exercised; the tests and the Inspector run cover it.
