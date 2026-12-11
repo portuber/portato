@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/crypto/ssh"
 
@@ -201,8 +202,6 @@ func TestMCPRawSession(t *testing.T) {
 	}
 }
 
-// TestMCPSignalEndsServe holds stdin open, so the server is blocked in a
-// read, and checks that SIGTERM and SIGINT each end it with exit code 0.
 func TestMCPSignalEndsServe(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("SIGTERM is not delivered to a Windows console process")
@@ -356,12 +355,15 @@ tubers:
 }
 
 type tuberViewJSON struct {
-	Name   string   `json:"name"`
-	Type   string   `json:"type"`
-	Local  string   `json:"local"`
-	Remote string   `json:"remote"`
-	State  string   `json:"state"`
-	Tags   []string `json:"tags"`
+	Name               string   `json:"name"`
+	Type               string   `json:"type"`
+	Local              string   `json:"local"`
+	Remote             string   `json:"remote"`
+	State              string   `json:"state"`
+	Error              string   `json:"error"`
+	Tags               []string `json:"tags"`
+	PendingHost        string   `json:"pending_host"`
+	PendingFingerprint string   `json:"pending_fingerprint"`
 }
 
 func runMCPConformanceMode(t *testing.T, env []string, sockPath string, cliStatuses []forward.Status, reqVer, wantVer string) {
@@ -389,6 +391,7 @@ func runMCPConformanceMode(t *testing.T, env []string, sockPath string, cliStatu
 	if err := sess.Ping(ctx, nil); err != nil {
 		t.Fatalf("Ping failed: %v", err)
 	}
+	schemas := outputSchemas(t, ctx, sess, wantVer == "2025-06-18")
 
 	res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: "list_tubers"})
 	if err != nil {
@@ -406,21 +409,35 @@ func runMCPConformanceMode(t *testing.T, env []string, sockPath string, cliStatu
 	}
 	want := make([]tuberViewJSON, 0, len(cliStatuses))
 	for _, st := range cliStatuses {
-		want = append(want, tuberViewJSON{st.Name, st.Type, st.Local, st.Remote, st.State.String(), st.Tags})
+		want = append(want, tuberViewJSON{
+			Name:               st.Name,
+			Type:               st.Type,
+			Local:              st.Local,
+			Remote:             st.Remote,
+			State:              st.State.String(),
+			Error:              st.Error,
+			Tags:               st.Tags,
+			PendingHost:        st.PendingHost,
+			PendingFingerprint: st.PendingFingerprint,
+		})
 	}
 	if !reflect.DeepEqual(parsed.Tubers, want) {
 		t.Fatalf("list_tubers %+v != list --json %+v", parsed.Tubers, want)
 	}
+	checkStructuredContent(t, schemas, "list_tubers", res)
 
-	for _, limit := range []struct {
-		name    string
+	for _, tc := range []struct {
+		tuber   string
+		label   string
 		lines   int
+		wantMin int
 		wantMax int
 	}{
-		{"default", 0, 50},
-		{"lines=5", 5, 5},
+		{"test-db", "default", 0, 1, 50},
+		{"test-db", "lines=5", 5, 1, 5},
+		{"test-cache", "disabled tuber", 0, 0, 50},
 	} {
-		checkTuberLogs(t, ctx, sess, limit.name, limit.lines, limit.wantMax)
+		checkTuberLogs(t, ctx, sess, schemas, tc.tuber, tc.label, tc.lines, tc.wantMin, tc.wantMax)
 	}
 
 	if err := sess.Close(); err != nil {
@@ -431,9 +448,62 @@ func runMCPConformanceMode(t *testing.T, env []string, sockPath string, cliStatu
 	}
 }
 
-func checkTuberLogs(t *testing.T, ctx context.Context, sess *sdkmcp.ClientSession, label string, lines, wantMax int) {
+func outputSchemas(t *testing.T, ctx context.Context, sess *sdkmcp.ClientSession, expected bool) map[string]*jsonschema.Resolved {
 	t.Helper()
-	args := map[string]any{"name": "test-db"}
+	res, err := sess.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools failed: %v", err)
+	}
+	schemas := make(map[string]*jsonschema.Resolved)
+	for _, tool := range res.Tools {
+		if tool.OutputSchema == nil {
+			if expected {
+				t.Errorf("%s came without outputSchema", tool.Name)
+			}
+			continue
+		}
+		if !expected {
+			t.Errorf("%s came with outputSchema on revision %s", tool.Name, sess.InitializeResult().ProtocolVersion)
+			continue
+		}
+		data, err := json.Marshal(tool.OutputSchema)
+		if err != nil {
+			t.Fatalf("outputSchema of %s: %v", tool.Name, err)
+		}
+		var schema jsonschema.Schema
+		if err := json.Unmarshal(data, &schema); err != nil {
+			t.Fatalf("outputSchema of %s: %v", tool.Name, err)
+		}
+		resolved, err := schema.Resolve(nil)
+		if err != nil {
+			t.Fatalf("outputSchema of %s: %v", tool.Name, err)
+		}
+		schemas[tool.Name] = resolved
+	}
+	return schemas
+}
+
+func checkStructuredContent(t *testing.T, schemas map[string]*jsonschema.Resolved, tool string, res *sdkmcp.CallToolResult) {
+	t.Helper()
+	schema := schemas[tool]
+	if schema == nil {
+		if res.StructuredContent != nil {
+			t.Errorf("%s sent structuredContent without an outputSchema", tool)
+		}
+		return
+	}
+	if res.StructuredContent == nil {
+		t.Errorf("%s sent no structuredContent", tool)
+		return
+	}
+	if err := schema.Validate(res.StructuredContent); err != nil {
+		t.Errorf("structuredContent of %s does not match its outputSchema: %v", tool, err)
+	}
+}
+
+func checkTuberLogs(t *testing.T, ctx context.Context, sess *sdkmcp.ClientSession, schemas map[string]*jsonschema.Resolved, tuber, label string, lines, wantMin, wantMax int) {
+	t.Helper()
+	args := map[string]any{"name": tuber}
 	if lines > 0 {
 		args["lines"] = lines
 	}
@@ -453,8 +523,8 @@ func checkTuberLogs(t *testing.T, ctx context.Context, sess *sdkmcp.ClientSessio
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("unmarshal get_tuber_logs (%s) text: %v", label, err)
 	}
-	if n := len(parsed.Lines); n == 0 || n > wantMax {
-		t.Errorf("get_tuber_logs (%s) returned %d lines, want 1..%d", label, n, wantMax)
+	if n := len(parsed.Lines); n < wantMin || n > wantMax {
+		t.Errorf("get_tuber_logs (%s) returned %d lines, want %d..%d", label, n, wantMin, wantMax)
 	}
 	for _, l := range parsed.Lines {
 		switch l.Level {
@@ -463,6 +533,7 @@ func checkTuberLogs(t *testing.T, ctx context.Context, sess *sdkmcp.ClientSessio
 			t.Errorf("get_tuber_logs (%s) returned a %s entry", label, l.Level)
 		}
 	}
+	checkStructuredContent(t, schemas, "get_tuber_logs", res)
 }
 
 func writeTestKey(t *testing.T, dir string) (ssh.PublicKey, string) {

@@ -220,6 +220,67 @@ func TestListTubersRedactsSensitiveFields(t *testing.T) {
 	}
 }
 
+func TestListTubersFieldValues(t *testing.T) {
+	fd := &fakeDaemon{
+		statuses: []forward.Status{
+			{
+				Name:               "prod-db",
+				Type:               "local",
+				Local:              "127.0.0.1:5432",
+				Remote:             "db.internal:5432",
+				State:              forward.Error,
+				Error:              "ssh: host key mismatch",
+				Tags:               []string{"prod", "db"},
+				PendingHost:        "bastion:22",
+				PendingFingerprint: "SHA256:abc",
+				PendingHostLine:    "bastion ssh-ed25519 AAAA...",
+			},
+			{
+				Name:   "cache",
+				Type:   "remote",
+				Local:  "127.0.0.1:6379",
+				Remote: "cache.internal:6379",
+				State:  forward.Off,
+			},
+		},
+	}
+	res := runSession(t, func() (DaemonClient, error) { return fd, nil },
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tubers"}}`,
+	)
+	callRes := res[0]["result"].(map[string]any)
+	if callRes["isError"] == true {
+		t.Fatalf("unexpected tool error: %v", callRes)
+	}
+	text := callRes["content"].([]any)[0].(map[string]any)["text"].(string)
+	var got listTubersOutput
+	if err := json.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatalf("text content is not valid JSON: %v", err)
+	}
+	want := listTubersOutput{Tubers: []tuberView{
+		{
+			Name:               "prod-db",
+			Type:               "local",
+			Local:              "127.0.0.1:5432",
+			Remote:             "db.internal:5432",
+			State:              "error",
+			Error:              "ssh: host key mismatch",
+			Tags:               []string{"prod", "db"},
+			PendingHost:        "bastion:22",
+			PendingFingerprint: "SHA256:abc",
+		},
+		{
+			Name:   "cache",
+			Type:   "remote",
+			Local:  "127.0.0.1:6379",
+			Remote: "cache.internal:6379",
+			State:  "off",
+		},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("list_tubers = %+v, want %+v", got, want)
+	}
+}
+
 func TestGetTuberLogsFilteringAndCap(t *testing.T) {
 	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 	entries := make([]routelog.Entry, 0, 260)
@@ -306,56 +367,64 @@ func runCancelledRequest(t *testing.T, cancelAfterStart bool) {
 			<-release
 		},
 	}
-	pr, pw := io.Pipe()
-	outR, outW := io.Pipe()
-	srv := New(Options{
-		In:      pr,
-		Out:     outW,
-		Version: "test",
-		Dial:    func() (DaemonClient, error) { return fd, nil },
-	})
-	done := make(chan error, 1)
-	go func() {
-		err := srv.Serve(context.Background())
-		_ = outW.Close()
-		done <- err
-	}()
+	s, stop := startPipedSession(t, func() (DaemonClient, error) { return fd, nil })
 
 	request := `{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"list_tubers"}}` + "\n"
 	cancel := `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}` + "\n"
 	if cancelAfterStart {
-		_, _ = io.WriteString(pw, request)
+		_, _ = io.WriteString(s.in, request)
 		<-started
-		_, _ = io.WriteString(pw, cancel)
+		_, _ = io.WriteString(s.in, cancel)
 	} else {
-		_, _ = io.WriteString(pw, request+cancel)
+		_, _ = io.WriteString(s.in, request+cancel)
 	}
-	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","id":100,"method":"ping"}`+"\n")
+	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","id":100,"method":"ping"}`+"\n")
 
-	br := bufio.NewReader(outR)
-	if line := readFrame(t, br); !strings.Contains(line, `"id":100`) {
+	if line := readFrame(t, s.out); !strings.Contains(line, `"id":100`) {
 		t.Fatalf("expected the ping response first, got %q", line)
 	}
 	close(release)
-	_ = pw.Close()
-
-	rest, _ := io.ReadAll(outR)
-	if err := <-done; err != nil {
-		t.Fatalf("Serve error: %v", err)
-	}
-	if strings.TrimSpace(string(rest)) != "" {
-		t.Fatalf("expected no response for the cancelled request, got %q", string(rest))
-	}
+	stop()
 }
 
 func TestCancellationForOtherRequestsIsIgnored(t *testing.T) {
+	s, stop := startPipedSession(t, func() (DaemonClient, error) { return &fakeDaemon{}, nil })
+
+	unknown := `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":404}}` + "\n"
+	_, _ = io.WriteString(s.in, unknown)
+	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tubers"}}`+"\n")
+	if line := readFrame(t, s.out); !strings.Contains(line, `"id":1`) || strings.Contains(line, `"error"`) {
+		t.Fatalf("expected the list_tubers result after cancelling an unknown id, got %q", line)
+	}
+
+	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`+"\n")
+	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","id":2,"method":"ping"}`+"\n")
+	if line := readFrame(t, s.out); !strings.Contains(line, `"id":2`) {
+		t.Fatalf("expected the ping response after cancelling a finished request, got %q", line)
+	}
+
+	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}`+"\n")
+	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","id":3,"method":"ping"}`+"\n")
+	if line := readFrame(t, s.out); !strings.Contains(line, `"id":3`) {
+		t.Fatalf("expected request 3 to be answered when its cancellation came first, got %q", line)
+	}
+	stop()
+}
+
+type pipedSession struct {
+	in  *io.PipeWriter
+	out *bufio.Reader
+}
+
+func startPipedSession(t *testing.T, dial func() (DaemonClient, error)) (*pipedSession, func()) {
+	t.Helper()
 	pr, pw := io.Pipe()
 	outR, outW := io.Pipe()
 	srv := New(Options{
 		In:      pr,
 		Out:     outW,
 		Version: "test",
-		Dial:    func() (DaemonClient, error) { return &fakeDaemon{}, nil },
+		Dial:    dial,
 	})
 	done := make(chan error, 1)
 	go func() {
@@ -363,29 +432,60 @@ func TestCancellationForOtherRequestsIsIgnored(t *testing.T) {
 		_ = outW.Close()
 		done <- err
 	}()
+	t.Cleanup(func() { _ = pw.Close() })
+	s := &pipedSession{in: pw, out: bufio.NewReader(outR)}
+	stop := func() {
+		_ = pw.Close()
+		rest, _ := io.ReadAll(outR)
+		if err := <-done; err != nil {
+			t.Fatalf("Serve error: %v", err)
+		}
+		if strings.TrimSpace(string(rest)) != "" {
+			t.Fatalf("expected nothing more on stdout, got %q", string(rest))
+		}
+	}
+	return s, stop
+}
 
-	unknown := `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":404}}` + "\n"
-	_, _ = io.WriteString(pw, unknown)
-	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tubers"}}`+"\n")
-	br := bufio.NewReader(outR)
-	if line := readFrame(t, br); !strings.Contains(line, `"id":1`) || strings.Contains(line, `"error"`) {
-		t.Fatalf("expected the list_tubers result after cancelling an unknown id, got %q", line)
+func TestAnswersComeInCompletionOrder(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	fd := &fakeDaemon{
+		statuses: []forward.Status{{Name: "db", Type: "local", State: forward.Connected}},
+		logs:     map[string][]routelog.Entry{"db": {{Msg: "one"}}},
+		onList: func() {
+			close(started)
+			<-release
+		},
 	}
+	s, stop := startPipedSession(t, func() (DaemonClient, error) { return fd, nil })
 
-	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`+"\n")
-	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","id":2,"method":"ping"}`+"\n")
-	if line := readFrame(t, br); !strings.Contains(line, `"id":2`) {
-		t.Fatalf("expected the ping response after cancelling a finished request, got %q", line)
+	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tubers"}}`+"\n")
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("list_tubers did not reach the daemon")
 	}
-	_ = pw.Close()
+	_, _ = io.WriteString(s.in, `{"jsonrpc":"2.0","id":"second","method":"tools/call","params":{"name":"get_tuber_logs","arguments":{"name":"db"}}}`+"\n")
+	if got := responseID(t, readFrame(t, s.out)); got != `"second"` {
+		t.Fatalf("first answer has id %s, want \"second\" while request 1 is still in flight", got)
+	}
+	close(release)
+	if got := responseID(t, readFrame(t, s.out)); got != "1" {
+		t.Fatalf("second answer has id %s, want 1", got)
+	}
+	stop()
+}
 
-	rest, _ := io.ReadAll(outR)
-	if err := <-done; err != nil {
-		t.Fatalf("Serve error: %v", err)
+func responseID(t *testing.T, frame string) string {
+	t.Helper()
+	var r struct {
+		ID json.RawMessage `json:"id"`
 	}
-	if strings.TrimSpace(string(rest)) != "" {
-		t.Fatalf("expected nothing more on stdout, got %q", string(rest))
+	if err := json.Unmarshal([]byte(frame), &r); err != nil {
+		t.Fatalf("frame is not a JSON-RPC response %q: %v", frame, err)
 	}
+	return string(r.ID)
 }
 
 func readFrame(t *testing.T, br *bufio.Reader) string {
