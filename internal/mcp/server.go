@@ -118,27 +118,49 @@ func New(opts Options) *Server {
 }
 
 func (s *Server) Serve(ctx context.Context) error {
-	br := bufio.NewReader(s.in)
-	var wg sync.WaitGroup
+	type frame struct {
+		line []byte
+		err  error
+	}
+	frames := make(chan frame)
+	done := make(chan struct{})
+	defer close(done)
 
-	for {
-		if ctx.Err() != nil {
-			s.cancelAll()
-			wg.Wait()
-			return nil
-		}
-		line, err := br.ReadBytes('\n')
-		if len(line) > 0 {
-			s.handleLine(ctx, line, &wg)
-		}
-		if err != nil {
-			wg.Wait()
-			if errors.Is(err, io.EOF) {
-				return nil
+	go func() {
+		br := bufio.NewReader(s.in)
+		for {
+			line, err := br.ReadBytes('\n')
+			select {
+			case frames <- frame{line, err}:
+			case <-done:
+				return
 			}
-			return err
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	var wg sync.WaitGroup
+	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case f := <-frames:
+			if len(f.line) > 0 {
+				s.handleLine(ctx, f.line, &wg)
+			}
+			if f.err != nil {
+				wg.Wait()
+				if errors.Is(f.err, io.EOF) {
+					return nil
+				}
+				return f.err
+			}
 		}
 	}
+	s.cancelAll()
+	wg.Wait()
+	return nil
 }
 
 func (s *Server) handleLine(ctx context.Context, raw []byte, wg *sync.WaitGroup) {

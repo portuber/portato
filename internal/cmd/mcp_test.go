@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -8,11 +9,14 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -119,6 +123,79 @@ func TestMCPNoDaemon(t *testing.T) {
 	}
 	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 0 {
 		t.Fatalf("expected exit code 0, got %v", cmd.ProcessState)
+	}
+}
+
+// TestMCPSignalEndsServe holds stdin open, so the server is blocked in a
+// read, and checks that SIGTERM and SIGINT each end it with exit code 0.
+func TestMCPSignalEndsServe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("SIGTERM is not delivered to a Windows console process")
+	}
+	signals := []struct {
+		name string
+		sig  os.Signal
+	}{
+		{"SIGTERM", syscall.SIGTERM},
+		{"SIGINT", os.Interrupt},
+	}
+	for _, tc := range signals {
+		t.Run(tc.name, func(t *testing.T) {
+			_, env := isolatedMCPEnv(t)
+
+			cmd := helperCmd(env, "mcp")
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatalf("stdin pipe: %v", err)
+			}
+			outR, outW := io.Pipe()
+			cmd.Stdout = outW
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+			if _, err := io.WriteString(stdin, `{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"); err != nil {
+				t.Fatalf("write ping: %v", err)
+			}
+			first := make(chan string, 1)
+			go func() {
+				line, _ := bufio.NewReader(outR).ReadString('\n')
+				first <- line
+			}()
+			select {
+			case line := <-first:
+				if !strings.Contains(line, `"id":1`) {
+					t.Fatalf("ping response %q", line)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("no ping response (stderr: %s)", stderr.String())
+			}
+
+			if err := cmd.Process.Signal(tc.sig); err != nil {
+				t.Fatalf("send %s: %v", tc.name, err)
+			}
+			waitErr := make(chan error, 1)
+			go func() { waitErr <- cmd.Wait() }()
+			select {
+			case err := <-waitErr:
+				if err != nil {
+					t.Fatalf("Wait: %v (stderr: %s)", err, stderr.String())
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("server still running 5s after %s", tc.name)
+			}
+			_ = outW.Close()
+			rest, _ := io.ReadAll(outR)
+			if strings.TrimSpace(string(rest)) != "" {
+				t.Errorf("unexpected output after %s: %q", tc.name, rest)
+			}
+			if code := cmd.ProcessState.ExitCode(); code != 0 {
+				t.Errorf("exit code %d after %s, want 0 (stderr: %s)", code, tc.name, stderr.String())
+			}
+		})
 	}
 }
 
