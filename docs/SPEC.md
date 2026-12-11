@@ -126,10 +126,14 @@ extension and the CLI. It speaks MCP over stdio (newline-delimited JSON-RPC
 | Tool | Arguments | Reads | Returns |
 |------|-----------|-------|---------|
 | `list_tubers` | none | `GET /tubers` | `{"tubers": [...]}`: name, type, state, local and remote address, error, tags, and a pending unknown host key as host + fingerprint |
-| `get_tuber_logs` | `name` (required), `lines` | `GET /logs` | `{"lines": [...]}`: the most recent log entries at Info or above for that tuber |
+| `get_tuber_logs` | `name` (required), `lines` | `GET /tubers`, `GET /logs` | `{"lines": [...]}`: the most recent log entries at Info or above for that tuber |
 
 - `lines` defaults to 50 and is capped at 200. Entries below Info are dropped:
   the ring's Debug lines name the destination of every forwarded connection.
+- `name` has to be a tuber that `list_tubers` lists. The tool checks it against
+  `GET /tubers` first, so a misspelled name is a tool error that names the
+  argument, not an empty list; a tuber that exists but has logged nothing at
+  Info or above does return `{"lines": []}`.
 - Both tools are read-only (`readOnlyHint: true`) and need a running daemon.
   Without one the server still starts and every call returns a tool error that
   carries the daemon-down hint. The server never starts or stops the daemon.
