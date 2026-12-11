@@ -84,10 +84,18 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 analysis.** Done `[x]`: 52 editor round-trip integrity (fixes a silent
 field-loss bug), 53 CLI CRUD (`add`/`set`/`rm`), 55 metadata-only refresh,
 56 port preflight, 60 ssh-config leniency + CLI failure visibility (from
-issue #4 follow-ups). Pending `[ ]`: 54 status/exit codes, then the engine
+issue #4 follow-ups). Pending `[ ]`, in the recommended order: 54
+status/exit codes; the MCP server stages 61-64 (read-only tools, toggle
+tools, create/update + `doctor`, registry listing); then the engine
 batch — 57 foundation (unified reconnect driver + typed events) gating 58
 fast reconnect and 59 hooks/notifications. Per-tunnel stats is deferred
 pending real demand (see the note at the candidate list).
+
+**Phases 61-64 are the MCP server, `portato mcp`**, promoted from the
+candidate list (item 7) and split into four small stages: a stdio MCP
+server that is one more client of the daemon, next to the TUI, the VS Code
+extension and the CLI. Editor and CLI agents see and toggle the tunnels a
+user already configured. No daemon or IPC change.
 
 **Phases 0–51 are all `[x]`.** The last one to close was 51 (TUI header
 version segment): the running version next to `mode:`, with the phase-49
@@ -148,6 +156,8 @@ when taken up. All are additive, so they ship as MINORs; patch releases are
 fixes only. Of the original six, two are now promoted into the registered
 phases 52–59 (hooks → Phase 59, metadata-only refresh → Phase 55) and one
 is deferred (per-tunnel stats — see its note).
+A seventh candidate, the MCP server, was added later and is promoted to
+Phases 61-64.
 
 1. **Per-tunnel stats** — *deferred, no scheduled phase*: bytes in/out,
    connection count, reconnect count shown in the TUI and `list --json`;
@@ -181,6 +191,16 @@ is deferred (per-tunnel stats — see its note).
     fix). Tags are pure metadata; split a metadata-refresh path in
     `Engine.Reload` (`UpdateMetadata`: `t.cfg = cfg` + notify, no `Restart`)
     for tags-only changes so live-tag-edit doesn't blip a connected tunnel.
+ 7. **MCP server (`portato mcp`)** - *promoted to Phases 61-64*: a
+    stdio MCP server that is one more client of the daemon, next to the TUI,
+    the VS Code extension and the CLI. Editor and CLI agents see and toggle
+    the tunnels a user already configured; no daemon or IPC change. It ships
+    in four stages, one phase each: read-only tools (61), toggle tools +
+    `--readonly` (62), create/update + `doctor` (63), and a listing in the
+    official MCP registry (64). It is the first MCP dependency in the tree
+    (`modelcontextprotocol/go-sdk`; about +2 MB on the stripped release
+    binary, measured). Never exposed: secrets, host-key acceptance, the raw
+    config.
 
 ## Phase summary
 
@@ -245,11 +265,15 @@ is deferred (per-tunnel stats — see its note).
 - **Phase 58** — Fast reconnect on wake / network change (pending, `[ ]`): wall-clock-jump detection in the keepalive ticker (sleep ⇒ immediate reconnect + backoff reset), backoff jitter (the first failed-dial pause is 2s, not 1s — `attempt++` precedes `nextBackoff`), configurable `keepalive_interval`/`connect_timeout`. depends_on [57].
 - **Phase 59** — State-change hooks + notifications (pending, `[ ]`): promoted from the candidate list (item 4) — per-tuber `on_connect:`/`on_error:` commands (env-var context, no shell, timeout, never fatal) and desktop notifications, fired on state transitions with an anti-flap cooldown, on 57's typed event. depends_on [57].
 - **Phase 60** — ssh-config leniency + CLI failure visibility (done, `[x]`): registered from issue #4 follow-ups after its hotfix (the agent/identity auth merge and the CRUD silent exits) — a `Match exec` block in `~/.ssh/config` stops failing `config.Load` for every command (skip-with-warn, OpenSSH-faithful), every `SilenceErrors` command is audited so no error path exits non-zero without printing, and the issue's auth-failure-visibility claim (TUI stuck on `connecting`, `portato logs` silent) is verified or fixed. depends_on [].
+- **Phase 61** - MCP server, read-only tools (pending, `[ ]`): promoted from the candidate list (item 7) - stage one of `portato mcp`, a stdio MCP server that is one more client of the daemon (the official `modelcontextprotocol/go-sdk`; about +2 MB on the stripped release binary, measured). `list_tubers` and `get_tuber_logs` (one tunnel, Info and above, at most 200 lines); the server starts without a daemon and every tool names the fix. No daemon or IPC change, so `ipcProtocolVersion` stays. depends_on [].
+- **Phase 62** - MCP server, toggle tools + `--readonly` (pending, `[ ]`): `enable_tuber`, `disable_tuber`, `restart_tuber` (one tunnel or a `tag` group); enable and restart wait for the resulting state through the Phase 54 wait poll; a pending host key is reported with its fingerprint and left to the TUI; `--readonly` leaves the mutating tools out of `tools/list`. depends_on [54, 61].
+- **Phase 63** - MCP server, `add_tuber` / `update_tuber` + `doctor` (pending, `[ ]`): create a tunnel from a description and change the given fields of one (read-modify-persist, secrets carried over and never returned; a bare-port `remote` bind is refused); the `doctor` tool returns the Phase 54 `doctor --json` findings; no `delete_tuber`, `portato rm` stays. depends_on [54, 61].
+- **Phase 64** - MCP server, registry listing (pending, `[ ]`): an `.mcpb` bundle on each GitHub Release plus `server.json` published to the official MCP registry on `v*` tags, so VS Code's MCP gallery and other aggregators can install the server; `portato mcp` warns when its version differs from the daemon's. depends_on [62, 63].
 
 ## Current work
 
-**Phases 0–56: all `[x]` except the registered 54; pending besides it:
-57–60 (`[ ]`).** The most recent batch:
+**Phases 0-56 and 60: all `[x]` except the registered 54; pending besides
+it: 57-59 and 61-64 (`[ ]`).** The most recent batch:
 
 - **Phase 55** — metadata-only refresh: a tags-only edit routes through the
   new `Tuber.UpdateMetadata` (swap cfg + defaults in place, notify, no
