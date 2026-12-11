@@ -43,8 +43,9 @@ func testHostKey(t *testing.T) (ssh.PublicKey, ssh.PublicKey) {
 
 // TestLoadKnownHosts_SkipsMalformedLine reproduces a real-world file where a
 // typo'd key type ("ssh-ed25518") sat next to valid entries: the loader must
-// skip that line with a warning instead of failing the whole file, and the
-// valid entries must keep authenticating.
+// skip that line instead of failing the whole file, and the valid entries
+// must keep authenticating. x/crypto skips such lines itself, so the load
+// rides the fast path and stays silent.
 func TestLoadKnownHosts_SkipsMalformedLine(t *testing.T) {
 	sshPub, other := testHostKey(t)
 	good := knownhosts.Line([]string{knownhosts.Normalize("h.example.com:22")}, sshPub)
@@ -68,28 +69,19 @@ func TestLoadKnownHosts_SkipsMalformedLine(t *testing.T) {
 		t.Error("a different key for a known host must still be rejected")
 	}
 
-	out := buf.String()
-	if !strings.Contains(out, "known_hosts: skipping malformed line") {
-		t.Errorf("expected a skip warning, got: %s", out)
-	}
-	if !strings.Contains(out, "line=3") {
-		t.Errorf("warning should point at line 3, got: %s", out)
-	}
-	if !strings.Contains(out, p) {
-		t.Errorf("warning should name the original file, got: %s", out)
-	}
-	if !strings.Contains(out, "ssh-ed25518") {
-		t.Errorf("warning should carry the underlying reason, got: %s", out)
+	if out := buf.String(); out != "" {
+		t.Errorf("mixed file must load silently, got: %s", out)
 	}
 }
 
 // TestLoadKnownHosts_WarnsOncePerLine locks the per-process dedupe: a second
-// load of the same file must stay silent.
+// load of the same file must stay silent. It uses a file with no valid
+// entries, the case that still warns, naming the first broken line.
 func TestLoadKnownHosts_WarnsOncePerLine(t *testing.T) {
 	sshPub, _ := testHostKey(t)
 	good := knownhosts.Line([]string{knownhosts.Normalize("h.example.com:22")}, sshPub)
 	malformed := strings.Replace(good, "ssh-ed25519", "ssh-ed25518", 1)
-	p := writeKnownHosts(t, malformed, good)
+	p := writeKnownHosts(t, malformed)
 
 	log, buf := captureWarns(t)
 	if _, err := loadKnownHosts(p, log); err != nil {

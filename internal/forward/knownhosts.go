@@ -17,7 +17,7 @@ import (
 
 // maxKnownHostsLineLen is the longest line knownhosts.New can read before its
 // bufio.Scanner gives up with "token too long" — an error without a line
-// number, which the recovery loop below cannot attribute to a line. Lines
+// number, which the recovery path below cannot attribute to a line. Lines
 // past it are skipped up front; real known_hosts entries never come close.
 const maxKnownHostsLineLen = bufio.MaxScanTokenSize - 2
 
@@ -27,21 +27,27 @@ const maxKnownHostsLineLen = bufio.MaxScanTokenSize - 2
 var warnedKnownHostsLines sync.Map
 
 // loadKnownHosts builds the host-key callback from the known_hosts file the
-// same way knownhosts.New does, except that malformed lines are skipped with
-// a warning instead of failing the whole load. x/crypto's New is
-// all-or-nothing: one bad line (a typo'd key type such as "ssh-ed25518", a
-// truncated entry) breaks every tunnel with "load known_hosts", while OpenSSH
-// itself ignores such lines and keeps going. Skipping works by re-reading the
-// file into a temp copy with the offending lines commented out — line numbers
-// stay identical to the original — until New accepts it, so all matching
-// semantics (patterns, hashed hosts, markers) remain x/crypto's. Unreadable
-// files and unexpected failures stay fatal, as before.
+// same way knownhosts.New does, except that a file with no valid entries
+// still loads as an empty database instead of failing every tunnel: every
+// host is then unknown, and TOFU can offer to re-add it. x/crypto skips
+// malformed lines on its own, as OpenSSH does, and stays silent about them;
+// a file with no valid entries left reports its first broken line, which
+// becomes one warning here. Lines past the bufio.Scanner limit are x/crypto's
+// blind spot ("token too long" carries no line number), so the file is
+// retried from a temp copy with those lines emptied out, line numbers
+// preserved, and each of them gets a warning. Unreadable files and
+// unexpected failures stay fatal, as before.
 func loadKnownHosts(hosts string, log *slog.Logger) (ssh.HostKeyCallback, error) {
 	base, err := knownhosts.New(hosts)
 	if err == nil {
 		return base, nil
 	}
 	fatal := fmt.Errorf("load known_hosts %s: %w", hosts, err)
+
+	if num, reason, ok := parseKnownHostsNoValidEntries(err, hosts); ok {
+		warnMalformedKnownHostsLine(log, hosts, num, reason)
+		return knownhosts.New()
+	}
 
 	data, err := os.ReadFile(hosts)
 	if err != nil {
@@ -65,23 +71,16 @@ func loadKnownHosts(hosts string, log *slog.Logger) (ssh.HostKeyCallback, error)
 		}
 	}
 
-	// Each round comments out one more malformed line, so at most
-	// len(lines)+1 rounds are needed; running out means something is off
-	// and the original error is returned unchanged.
-	for range len(lines) + 1 {
-		if err := writeSanitizedKnownHosts(path, lines, skip); err != nil {
-			return nil, fatal
-		}
-		base, err := knownhosts.New(path)
-		if err == nil {
-			return base, nil
-		}
-		num, reason := parseKnownHostsLineError(err, path)
-		if num < 1 || num > len(lines) || skip[num-1] {
-			return nil, fatal
-		}
-		skip[num-1] = true
+	if err := writeSanitizedKnownHosts(path, lines, skip); err != nil {
+		return nil, fatal
+	}
+	base, err = knownhosts.New(path)
+	if err == nil {
+		return base, nil
+	}
+	if num, reason, ok := parseKnownHostsNoValidEntries(err, path); ok {
 		warnMalformedKnownHostsLine(log, hosts, num, reason)
+		return knownhosts.New()
 	}
 	return nil, fatal
 }
@@ -102,27 +101,27 @@ func writeSanitizedKnownHosts(path string, lines []string, skip []bool) error {
 	return os.WriteFile(path, buf.Bytes(), 0o600)
 }
 
-// parseKnownHostsLineError extracts the line number and the inner error from
-// a per-line knownhosts failure, whose shape is
-// "knownhosts: <file>:<line>: <err>". Any other error shape yields 0,
-// telling the caller the failure is not a single-line problem it can comment
-// out.
-func parseKnownHostsLineError(err error, path string) (int, error) {
-	prefix := "knownhosts: " + path + ":"
+// parseKnownHostsNoValidEntries extracts the line number and the inner error
+// from a whole-file knownhosts failure, whose shape is
+// "knownhosts: <file>: no valid entries, line N: <err>". Any other error
+// shape reports false, telling the caller the failure is not the
+// no-valid-entries case it can turn into an empty database.
+func parseKnownHostsNoValidEntries(err error, path string) (int, error, bool) {
+	prefix := "knownhosts: " + path + ": no valid entries, line "
 	msg := err.Error()
 	if !strings.HasPrefix(msg, prefix) {
-		return 0, err
+		return 0, nil, false
 	}
 	rest := msg[len(prefix):]
 	sep := strings.IndexByte(rest, ':')
 	if sep < 0 {
-		return 0, err
+		return 0, nil, false
 	}
 	num, convErr := strconv.Atoi(rest[:sep])
 	if convErr != nil || num < 1 {
-		return 0, err
+		return 0, nil, false
 	}
-	return num, errors.New(strings.TrimSpace(rest[sep+1:]))
+	return num, errors.New(strings.TrimSpace(rest[sep+1:])), true
 }
 
 // warnMalformedKnownHostsLine logs one warning per file line per process.
