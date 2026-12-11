@@ -1,7 +1,7 @@
 ---
 phase: 61
 title: "MCP server: read-only tools (`portato mcp`)"
-status: todo
+status: in-progress
 depends_on: []
 ---
 
