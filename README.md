@@ -134,6 +134,34 @@ a Get Started walkthrough. Requires VS Code 1.90+, macOS or Linux, and
 the portato daemon 1.11.0+ (the extension checks the version and warns).
 Also available on [Open VSX](https://open-vsx.org/extension/portuber/portato-vscode).
 
+### AI agents
+
+A coding agent that can run shell commands (Claude Code, opencode, Cursor,
+the Zed agent panel and similar) can manage tunnels through the CLI. Add this
+to the project's `AGENTS.md` or agent rules:
+
+```text
+SSH tunnels are managed by `portato` (a daemon plus a TUI). Use its CLI
+instead of running `ssh -L` by hand, so every tunnel stays listed and
+reconnects on its own.
+- `portato list --json`: state of every tunnel (name, type, state,
+  addresses, error, tags)
+- `portato enable` / `disable` / `restart <name>`: enable, disable or restart
+  one tunnel; `--tag <tag>` acts on a whole group
+- `portato logs --tuber <name> --lines 50`: the recent log lines of one tunnel
+- `portato doctor`: config, keys, ssh-agent and daemon checks
+Enable and disable are saved to config.yaml, so the tunnel also comes up
+after a restart. If a command says the daemon is not running, tell the user
+to start it with `portato daemon` or `portato install`; do not start it
+yourself.
+```
+
+The CLI commands need a running daemon (`portato daemon`, or `portato
+install` for autostart); `portato logs` reads the log file and works without
+one. Creating and removing tunnels (`portato add` / `set` / `rm`) is left to
+the user: `--socks5-pass` takes a password on the command line, and `rm`
+removes a tunnel for good.
+
 ## Shell completion
 
 `portato` can TAB-complete subcommands, flags, and tuber names. Tubers are
