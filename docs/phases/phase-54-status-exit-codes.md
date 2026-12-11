@@ -38,3 +38,6 @@ go test ./internal/cmd/... -run 'TestStatus|TestWait|TestDoctorJSON' -v
 
 - Exit codes are CLI stability surface ⇒ document in SPEC and treat as contract (additive ⇒ MINOR).
 - `wait` polls over IPC with a short interval/backoff, not a busy loop.
+- The MCP tools reuse two outputs of this phase: the `wait` poll (Phase 62) and
+  the `doctor --json` findings (Phase 63). Keep both in functions a caller
+  outside `internal/cmd` can reach, not inline in the command bodies.
