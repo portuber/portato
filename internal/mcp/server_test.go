@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -288,7 +289,10 @@ func TestGetTuberLogsFilteringAndCap(t *testing.T) {
 	for i := 0; i < 250; i++ {
 		entries = append(entries, routelog.Entry{Time: now, Level: slog.LevelInfo, Tuber: "api", Msg: "line"})
 	}
-	fd := &fakeDaemon{logs: map[string][]routelog.Entry{"api": entries}}
+	fd := &fakeDaemon{
+		statuses: []forward.Status{{Name: "api", Type: "local", State: forward.Connected}},
+		logs:     map[string][]routelog.Entry{"api": entries},
+	}
 	dial := func() (DaemonClient, error) { return fd, nil }
 
 	res := runSession(t, dial,
@@ -313,6 +317,46 @@ func TestGetTuberLogsFilteringAndCap(t *testing.T) {
 	checkCount(1, defaultLogLines)
 	checkCount(2, maxLogLines)
 	checkCount(3, 3)
+}
+
+func TestGetTuberLogsUnknownName(t *testing.T) {
+	fd := &fakeDaemon{
+		statuses: []forward.Status{{Name: "db", Type: "local", State: forward.Connected}},
+		logs: map[string][]routelog.Entry{
+			"ghost": {{Level: slog.LevelInfo, Msg: "left in the ring"}},
+		},
+	}
+	res := runSession(t, func() (DaemonClient, error) { return fd, nil },
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_tuber_logs","arguments":{"name":"ghost"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_tuber_logs","arguments":{"name":"DB"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_tuber_logs","arguments":{"name":"db"}}}`,
+	)
+	byID := indexByID(t, res)
+
+	for _, unknown := range []struct {
+		id   int
+		name string
+	}{{1, "ghost"}, {2, "DB"}} {
+		callRes := byID[unknown.id]["result"].(map[string]any)
+		if callRes["isError"] != true {
+			t.Errorf("name %q: expected isError=true, got %v", unknown.name, callRes)
+			continue
+		}
+		text := callRes["content"].([]any)[0].(map[string]any)["text"].(string)
+		for _, want := range []string{`"name"`, `"` + unknown.name + `"`, "list_tubers"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("name %q: error text %q does not contain %q", unknown.name, text, want)
+			}
+		}
+	}
+
+	known := byID[3]["result"].(map[string]any)
+	if known["isError"] == true {
+		t.Fatalf("a tuber without Info lines must not be an error: %v", known)
+	}
+	if got := string(mustMarshal(t, known["structuredContent"])); got != `{"lines":[]}` {
+		t.Errorf("a tuber without Info lines: structuredContent = %s, want {\"lines\":[]}", got)
+	}
 }
 
 func TestToolArgumentValidationAndDaemonDown(t *testing.T) {
@@ -450,12 +494,15 @@ func startPipedSession(t *testing.T, dial func() (DaemonClient, error)) (*pipedS
 func TestAnswersComeInCompletionOrder(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
+	var lists atomic.Int32
 	fd := &fakeDaemon{
 		statuses: []forward.Status{{Name: "db", Type: "local", State: forward.Connected}},
 		logs:     map[string][]routelog.Entry{"db": {{Msg: "one"}}},
 		onList: func() {
-			close(started)
-			<-release
+			if lists.Add(1) == 1 {
+				close(started)
+				<-release
+			}
 		},
 	}
 	s, stop := startPipedSession(t, func() (DaemonClient, error) { return fd, nil })

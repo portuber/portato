@@ -439,6 +439,7 @@ func runMCPConformanceMode(t *testing.T, env []string, sockPath string, cliStatu
 	} {
 		checkTuberLogs(t, ctx, sess, schemas, tc.tuber, tc.label, tc.lines, tc.wantMin, tc.wantMax)
 	}
+	checkUnknownTuber(t, ctx, sess)
 
 	if err := sess.Close(); err != nil {
 		t.Fatalf("Close failed: %v", err)
@@ -534,6 +535,24 @@ func checkTuberLogs(t *testing.T, ctx context.Context, sess *sdkmcp.ClientSessio
 		}
 	}
 	checkStructuredContent(t, schemas, "get_tuber_logs", res)
+}
+
+func checkUnknownTuber(t *testing.T, ctx context.Context, sess *sdkmcp.ClientSession) {
+	t.Helper()
+	res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
+		Name:      "get_tuber_logs",
+		Arguments: map[string]any{"name": "no-such-tuber"},
+	})
+	if err != nil {
+		t.Fatalf("get_tuber_logs for an unknown name: RPC error: %v", err)
+	}
+	if !res.IsError {
+		t.Fatalf("get_tuber_logs for an unknown name returned: %s", res.Content[0].(*sdkmcp.TextContent).Text)
+	}
+	text := res.Content[0].(*sdkmcp.TextContent).Text
+	if !strings.Contains(text, `"name"`) || !strings.Contains(text, "no-such-tuber") {
+		t.Errorf("get_tuber_logs for an unknown name: error text %q does not name the argument", text)
+	}
 }
 
 func writeTestKey(t *testing.T, dir string) (ssh.PublicKey, string) {

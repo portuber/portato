@@ -118,7 +118,7 @@ var (
 	getTuberLogsInputSchema = json.RawMessage(`{
 		"type":"object",
 		"properties":{
-			"name":{"type":"string","minLength":1,"description":"Tuber name"},
+			"name":{"type":"string","minLength":1,"description":"Tuber name, one of those listed by list_tubers"},
 			"lines":{"type":"integer","minimum":1,"maximum":200,"default":50,"description":"Maximum number of recent log lines (default 50, max 200)"}
 		},
 		"required":["name"],
@@ -272,6 +272,13 @@ func (s *Server) toolGetTuberLogs(_ context.Context, raw json.RawMessage) callTo
 	if err != nil {
 		return toolError(err.Error())
 	}
+	known, err := tuberKnown(c, name)
+	if err != nil {
+		return toolError(err.Error())
+	}
+	if !known {
+		return toolError(fmt.Sprintf("argument %q: no tuber is named %q (call list_tubers for the names)", "name", name))
+	}
 	entries, err := c.Logs(name)
 	if err != nil {
 		return toolError(err.Error())
@@ -293,6 +300,19 @@ func (s *Server) toolGetTuberLogs(_ context.Context, raw json.RawMessage) callTo
 		filtered = filtered[len(filtered)-limit:]
 	}
 	return toolJSON(getTuberLogsOutput{Lines: filtered})
+}
+
+func tuberKnown(c DaemonClient, name string) (bool, error) {
+	statuses, err := c.List()
+	if err != nil {
+		return false, err
+	}
+	for _, st := range statuses {
+		if st.Name == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func decodeArgs(raw json.RawMessage, allowed map[string]bool) (map[string]json.RawMessage, error) {
