@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -290,7 +291,13 @@ func TestToolArgumentValidationAndDaemonDown(t *testing.T) {
 	}
 }
 
-func TestCancelInflightRequest(t *testing.T) {
+func TestCancelledRequestIsNotAnswered(t *testing.T) {
+	t.Run("while in flight", func(t *testing.T) { runCancelledRequest(t, true) })
+	t.Run("right behind the request", func(t *testing.T) { runCancelledRequest(t, false) })
+}
+
+func runCancelledRequest(t *testing.T, cancelAfterStart bool) {
+	t.Helper()
 	started := make(chan struct{})
 	release := make(chan struct{})
 	fd := &fakeDaemon{
@@ -314,18 +321,20 @@ func TestCancelInflightRequest(t *testing.T) {
 		done <- err
 	}()
 
-	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"list_tubers"}}`+"\n")
-	<-started
-	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}`+"\n")
+	request := `{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"list_tubers"}}` + "\n"
+	cancel := `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}` + "\n"
+	if cancelAfterStart {
+		_, _ = io.WriteString(pw, request)
+		<-started
+		_, _ = io.WriteString(pw, cancel)
+	} else {
+		_, _ = io.WriteString(pw, request+cancel)
+	}
 	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","id":100,"method":"ping"}`+"\n")
 
-	buf := make([]byte, 4096)
-	n, err := outR.Read(buf)
-	if err != nil {
-		t.Fatalf("read ping response: %v", err)
-	}
-	if !strings.Contains(string(buf[:n]), `"id":100`) {
-		t.Fatalf("expected ping response first, got %q", string(buf[:n]))
+	br := bufio.NewReader(outR)
+	if line := readFrame(t, br); !strings.Contains(line, `"id":100`) {
+		t.Fatalf("expected the ping response first, got %q", line)
 	}
 	close(release)
 	_ = pw.Close()
@@ -335,8 +344,71 @@ func TestCancelInflightRequest(t *testing.T) {
 		t.Fatalf("Serve error: %v", err)
 	}
 	if strings.TrimSpace(string(rest)) != "" {
-		t.Fatalf("expected no response for cancelled request, got %q", string(rest))
+		t.Fatalf("expected no response for the cancelled request, got %q", string(rest))
 	}
+}
+
+func TestCancellationForOtherRequestsIsIgnored(t *testing.T) {
+	pr, pw := io.Pipe()
+	outR, outW := io.Pipe()
+	srv := New(Options{
+		In:      pr,
+		Out:     outW,
+		Version: "test",
+		Dial:    func() (DaemonClient, error) { return &fakeDaemon{}, nil },
+	})
+	done := make(chan error, 1)
+	go func() {
+		err := srv.Serve(context.Background())
+		_ = outW.Close()
+		done <- err
+	}()
+
+	unknown := `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":404}}` + "\n"
+	_, _ = io.WriteString(pw, unknown)
+	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tubers"}}`+"\n")
+	br := bufio.NewReader(outR)
+	if line := readFrame(t, br); !strings.Contains(line, `"id":1`) || strings.Contains(line, `"error"`) {
+		t.Fatalf("expected the list_tubers result after cancelling an unknown id, got %q", line)
+	}
+
+	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`+"\n")
+	_, _ = io.WriteString(pw, `{"jsonrpc":"2.0","id":2,"method":"ping"}`+"\n")
+	if line := readFrame(t, br); !strings.Contains(line, `"id":2`) {
+		t.Fatalf("expected the ping response after cancelling a finished request, got %q", line)
+	}
+	_ = pw.Close()
+
+	rest, _ := io.ReadAll(outR)
+	if err := <-done; err != nil {
+		t.Fatalf("Serve error: %v", err)
+	}
+	if strings.TrimSpace(string(rest)) != "" {
+		t.Fatalf("expected nothing more on stdout, got %q", string(rest))
+	}
+}
+
+func readFrame(t *testing.T, br *bufio.Reader) string {
+	t.Helper()
+	type read struct {
+		line string
+		err  error
+	}
+	ch := make(chan read, 1)
+	go func() {
+		line, err := br.ReadString('\n')
+		ch <- read{line, err}
+	}()
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			t.Fatalf("read frame: %v", r.err)
+		}
+		return r.line
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no frame within 5s")
+	}
+	return ""
 }
 
 func indexByID(t *testing.T, res []map[string]any) map[int]map[string]any {

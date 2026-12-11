@@ -14,7 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -91,31 +93,36 @@ func TestMCPNoDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools failed: %v", err)
 	}
-	if len(listRes.Tools) != 2 {
-		t.Fatalf("got %d tools, want 2", len(listRes.Tools))
+	names := make([]string, 0, len(listRes.Tools))
+	for _, tool := range listRes.Tools {
+		names = append(names, tool.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"get_tuber_logs", "list_tubers"}) {
+		t.Fatalf("tools = %v, want get_tuber_logs and list_tubers", names)
 	}
 
-	res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: "list_tubers"})
-	if err != nil {
-		t.Fatalf("CallTool(list_tubers) RPC error: %v", err)
+	calls := []struct {
+		name string
+		args map[string]any
+	}{
+		{"list_tubers", nil},
+		{"get_tuber_logs", map[string]any{"name": "db"}},
 	}
-	if !res.IsError {
-		t.Fatalf("expected IsError=true when daemon is down")
-	}
-	text := res.Content[0].(*sdkmcp.TextContent).Text
-	if !strings.Contains(text, "portato daemon is not running") {
-		t.Errorf("error text %q missing daemon-down hint", text)
-	}
-
-	logRes, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
-		Name:      "get_tuber_logs",
-		Arguments: map[string]any{"name": "db"},
-	})
-	if err != nil {
-		t.Fatalf("CallTool(get_tuber_logs) RPC error: %v", err)
-	}
-	if !logRes.IsError {
-		t.Fatalf("expected IsError=true when daemon is down")
+	for _, call := range calls {
+		res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: call.name, Arguments: call.args})
+		if err != nil {
+			t.Fatalf("CallTool(%s) RPC error: %v", call.name, err)
+		}
+		if !res.IsError {
+			t.Fatalf("expected IsError=true for %s when daemon is down", call.name)
+		}
+		text := res.Content[0].(*sdkmcp.TextContent).Text
+		for _, want := range []string{"portato daemon is not running", "portato daemon", "portato install"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s error text %q missing %q", call.name, text, want)
+			}
+		}
 	}
 
 	if err := sess.Close(); err != nil {
@@ -123,6 +130,74 @@ func TestMCPNoDaemon(t *testing.T) {
 	}
 	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 0 {
 		t.Fatalf("expected exit code 0, got %v", cmd.ProcessState)
+	}
+}
+
+func TestMCPRawSession(t *testing.T) {
+	_, env := isolatedMCPEnv(t)
+
+	var input bytes.Buffer
+	for _, frame := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"recorded","version":"0"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_tubers"}}`,
+		`{"jsonrpc":"2.0","id":"four","method":"tools/call","params":{"name":"get_tuber_logs","arguments":{"name":"db"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_tuber_logs","arguments":{"name":"db","lines":"many"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"no_such_tool"}}`,
+		`not json`,
+		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":404}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":8,"method":"no/such_method"}`,
+		``,
+	} {
+		input.WriteString(frame + "\n")
+	}
+	input.WriteString(`{"jsonrpc":"2.0","id":9,"method":"ping"}`)
+
+	cmd := helperCmd(env, "mcp")
+	cmd.Stdin = &input
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("mcp exited with %v (stderr: %q)", err, stderr.String())
+	}
+	if code := cmd.ProcessState.ExitCode(); code != 0 {
+		t.Errorf("exit code %d, want 0", code)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr not empty: %q", stderr.String())
+	}
+
+	want := map[string]int{
+		"1": 1, "2": 1, "3": 1, `"four"`: 1, "5": 1, "6": 1,
+		"null": 1, "7": 1, "8": 1, "9": 1,
+	}
+	got := make(map[string]int)
+	for _, line := range strings.Split(stdout.String(), "\n") {
+		if line == "" {
+			continue
+		}
+		var resp struct {
+			JSONRPC string           `json:"jsonrpc"`
+			ID      json.RawMessage  `json:"id"`
+			Result  *json.RawMessage `json:"result"`
+			Error   *struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(line), &resp); err != nil || resp.JSONRPC != "2.0" || len(resp.ID) == 0 {
+			t.Errorf("stdout line is not a JSON-RPC response: %q", line)
+			continue
+		}
+		if (resp.Result == nil) == (resp.Error == nil) {
+			t.Errorf("response with id %s has result and error, or neither", resp.ID)
+		}
+		got[string(resp.ID)]++
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("responses by id = %v, want %v", got, want)
 	}
 }
 
@@ -209,6 +284,7 @@ func TestMCPConformanceWithDaemon(t *testing.T) {
 	t.Cleanup(sshd.Stop)
 
 	localPort := freeTCPPort(t)
+	sparePort := freeTCPPort(t)
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfgYAML := fmt.Sprintf(`defaults:
   identity: %s
@@ -220,8 +296,15 @@ tubers:
     local: 127.0.0.1:%d
     remote: 127.0.0.1:5432
     ssh: test@%s
+    tags: [db]
     enabled: true
-`, keyPath, filepath.Join(dir, "known_hosts"), localPort, sshd.Addr())
+  - name: test-cache
+    type: local
+    local: 127.0.0.1:%d
+    remote: 127.0.0.1:6379
+    ssh: test@%s
+    enabled: false
+`, keyPath, filepath.Join(dir, "known_hosts"), localPort, sshd.Addr(), sparePort, sshd.Addr())
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -248,8 +331,8 @@ tubers:
 	if err := json.Unmarshal(listOut, &cliStatuses); err != nil {
 		t.Fatalf("unmarshal list --json: %v", err)
 	}
-	if len(cliStatuses) != 1 || cliStatuses[0].Name != "test-db" {
-		t.Fatalf("unexpected cli statuses: %+v", cliStatuses)
+	if len(cliStatuses) != 2 {
+		t.Fatalf("got %d tubers from list --json, want 2", len(cliStatuses))
 	}
 
 	modes := []struct {
@@ -270,6 +353,15 @@ tubers:
 			runMCPConformanceMode(t, env, sockPath, cliStatuses, mode.reqVer, mode.wantVer)
 		})
 	}
+}
+
+type tuberViewJSON struct {
+	Name   string   `json:"name"`
+	Type   string   `json:"type"`
+	Local  string   `json:"local"`
+	Remote string   `json:"remote"`
+	State  string   `json:"state"`
+	Tags   []string `json:"tags"`
 }
 
 func runMCPConformanceMode(t *testing.T, env []string, sockPath string, cliStatuses []forward.Status, reqVer, wantVer string) {
@@ -306,31 +398,29 @@ func runMCPConformanceMode(t *testing.T, env []string, sockPath string, cliStatu
 		t.Fatalf("list_tubers tool error: %s", res.Content[0].(*sdkmcp.TextContent).Text)
 	}
 	var parsed struct {
-		Tubers []struct {
-			Name   string `json:"name"`
-			Type   string `json:"type"`
-			Local  string `json:"local"`
-			Remote string `json:"remote"`
-			State  string `json:"state"`
-		} `json:"tubers"`
+		Tubers []tuberViewJSON `json:"tubers"`
 	}
 	text := res.Content[0].(*sdkmcp.TextContent).Text
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("unmarshal list_tubers text: %v", err)
 	}
-	if len(parsed.Tubers) != 1 || parsed.Tubers[0].Name != cliStatuses[0].Name || parsed.Tubers[0].State != cliStatuses[0].State.String() {
-		t.Fatalf("list_tubers %+v != list --json %+v", parsed.Tubers, cliStatuses)
+	want := make([]tuberViewJSON, 0, len(cliStatuses))
+	for _, st := range cliStatuses {
+		want = append(want, tuberViewJSON{st.Name, st.Type, st.Local, st.Remote, st.State.String(), st.Tags})
+	}
+	if !reflect.DeepEqual(parsed.Tubers, want) {
+		t.Fatalf("list_tubers %+v != list --json %+v", parsed.Tubers, want)
 	}
 
-	logRes, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{
-		Name:      "get_tuber_logs",
-		Arguments: map[string]any{"name": "test-db", "lines": 10},
-	})
-	if err != nil {
-		t.Fatalf("get_tuber_logs RPC error: %v", err)
-	}
-	if logRes.IsError {
-		t.Fatalf("get_tuber_logs tool error: %s", logRes.Content[0].(*sdkmcp.TextContent).Text)
+	for _, limit := range []struct {
+		name    string
+		lines   int
+		wantMax int
+	}{
+		{"default", 0, 50},
+		{"lines=5", 5, 5},
+	} {
+		checkTuberLogs(t, ctx, sess, limit.name, limit.lines, limit.wantMax)
 	}
 
 	if err := sess.Close(); err != nil {
@@ -338,6 +428,40 @@ func runMCPConformanceMode(t *testing.T, env []string, sockPath string, cliStatu
 	}
 	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 0 {
 		t.Fatalf("expected exit code 0, got %v", cmd.ProcessState)
+	}
+}
+
+func checkTuberLogs(t *testing.T, ctx context.Context, sess *sdkmcp.ClientSession, label string, lines, wantMax int) {
+	t.Helper()
+	args := map[string]any{"name": "test-db"}
+	if lines > 0 {
+		args["lines"] = lines
+	}
+	res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: "get_tuber_logs", Arguments: args})
+	if err != nil {
+		t.Fatalf("get_tuber_logs (%s) RPC error: %v", label, err)
+	}
+	if res.IsError {
+		t.Fatalf("get_tuber_logs (%s) tool error: %s", label, res.Content[0].(*sdkmcp.TextContent).Text)
+	}
+	var parsed struct {
+		Lines []struct {
+			Level string `json:"level"`
+		} `json:"lines"`
+	}
+	text := res.Content[0].(*sdkmcp.TextContent).Text
+	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+		t.Fatalf("unmarshal get_tuber_logs (%s) text: %v", label, err)
+	}
+	if n := len(parsed.Lines); n == 0 || n > wantMax {
+		t.Errorf("get_tuber_logs (%s) returned %d lines, want 1..%d", label, n, wantMax)
+	}
+	for _, l := range parsed.Lines {
+		switch l.Level {
+		case "INFO", "WARN", "ERROR":
+		default:
+			t.Errorf("get_tuber_logs (%s) returned a %s entry", label, l.Level)
+		}
 	}
 }
 
