@@ -260,6 +260,7 @@ func TestImport_FromFlag(t *testing.T) {
 	}
 	cfgPath := filepath.Join(dir, "config.yaml")
 	t.Setenv("HOME", dir)
+	t.Setenv("PORTATO_STATE_HOME", dir)
 	prevCfg, prevFrom, prevYes := cfgFile, importFrom, importYes
 	cfgFile, importFrom, importYes = cfgPath, sshPath, true
 	t.Cleanup(func() { cfgFile, importFrom, importYes = prevCfg, prevFrom, prevYes })

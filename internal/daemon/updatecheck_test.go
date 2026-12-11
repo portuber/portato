@@ -129,6 +129,7 @@ func TestUpdateCheckerFailureDoesNotAdvanceClock(t *testing.T) {
 
 func TestUpdateCheckerUnreadableConfig(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("PORTATO_STATE_HOME", dir)
 	update.CachePathForTest(t, filepath.Join(dir, "update.json"))
 
 	c, calls, _ := newTestChecker(t)
