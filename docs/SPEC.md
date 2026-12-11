@@ -62,7 +62,7 @@ portato reload         -> CLI: force the running daemon to re-read config.yaml (
 portato stop           -> CLI: gracefully stop the running daemon — SIGTERM via the marker PID (Phase 27)
 portato mcp            -> stdio MCP server (JSON-RPC 2.0, hand-written protocol layer, no MCP SDK in the
                            binary). Exposes read-only tools (`list_tubers`, `get_tuber_logs`) backed by
-                           the running daemon; never starts the daemon (Phase 61)
+                           the running daemon; never starts the daemon (Phase 61; contract below)
 portato socket-path    -> CLI: print where the daemon IPC socket and token file live plus the binary
                            version (client discovery precedence: --socket/PORTATO_SOCKET -> marker ->
                            runtime path; computed without a running daemon). `--json`: one JSON document
@@ -116,6 +116,36 @@ For `portato` (smart): the daemon's presence is detected by reading the discover
 > `GOOS=darwin` default, `PORTATO_LOGO_EMOJI=on|off` override, off under
 > `PORTATO_LOGO=off`). Subcommand `--help` output is unchanged.
 
+### MCP server contract (`portato mcp`, Phase 61)
+
+`portato mcp` is one more client of the daemon, next to the TUI, the VS Code
+extension and the CLI. It speaks MCP over stdio (newline-delimited JSON-RPC
+2.0) and reads the daemon through the same calls as the CLI, `GET /tubers` and
+`GET /logs`. It adds no IPC endpoint.
+
+| Tool | Arguments | Reads | Returns |
+|------|-----------|-------|---------|
+| `list_tubers` | none | `GET /tubers` | `{"tubers": [...]}`: name, type, state, local and remote address, error, tags, and a pending unknown host key as host + fingerprint |
+| `get_tuber_logs` | `name` (required), `lines` | `GET /logs` | `{"lines": [...]}`: the most recent log entries at Info or above for that tuber |
+
+- `lines` defaults to 50 and is capped at 200. Entries below Info are dropped:
+  the ring's Debug lines name the destination of every forwarded connection.
+- Both tools are read-only (`readOnlyHint: true`) and need a running daemon.
+  Without one the server still starts and every call returns a tool error that
+  carries the daemon-down hint. The server never starts or stops the daemon.
+- An invalid argument is a tool error (`isError: true`) whose text names the
+  argument, so a model can correct itself; an unknown tool is a protocol error
+  (-32602).
+- The server speaks protocol revision 2025-06-18 and echoes 2024-11-05 and
+  2025-03-26; anything newer gets 2025-06-18. `outputSchema` and
+  `structuredContent` are sent only on 2025-06-18.
+
+**Never exposed over MCP:** secrets (identity passphrases, passwords, socks5
+credentials), `accept-host` and any host-key handling, the raw config
+(`GET /config`), ad-hoc `forward`, the daemon and autostart lifecycle (`stop`,
+`reload`, `install`, `uninstall`, `update apply`), and removing a tunnel,
+which stays with `portato rm`.
+
 ## 4. Project layout
 
 ```
@@ -139,6 +169,9 @@ portato/
 │   │   └── server.go
 │   ├── client/                # HTTP client with a unix-socket dialer
 │   │   └── client.go
+│   ├── mcp/                   # stdio MCP server: hand-written JSON-RPC layer + tool registry (Phase 61)
+│   │   ├── server.go
+│   │   └── tools.go
 │   ├── tui/                   # bubbletea: model/update/view/styles
 │   │   ├── model.go
 │   │   ├── list.go            # main screen — the tunnel list

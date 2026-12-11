@@ -170,6 +170,10 @@ tools (`list_tubers`, `get_tuber_logs`) backed by the running daemon. It never
 starts the daemon and never exposes secrets, host-key acceptance, raw config,
 or tunnel deletion.
 
+The snippets below assume `portato` is on the `PATH` of the client. A desktop
+editor usually does not see the shell's `PATH`, so give the absolute path
+there (`which portato`).
+
 **Claude Code** (`.mcp.json` or `claude mcp add portato -- portato mcp`):
 
 ```json
@@ -196,11 +200,11 @@ or tunnel deletion.
 }
 ```
 
-**VS Code** (`.vscode/mcp.json`):
+**VS Code** (`.mcp.json` in the workspace root, or `~/.copilot/mcp-config.json`):
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "portato": {
       "type": "stdio",
       "command": "portato",
@@ -210,29 +214,30 @@ or tunnel deletion.
 }
 ```
 
-**Zed** (`settings.json`):
+**Zed** (`settings.json`, `zed: open settings file`):
 
 ```json
 {
   "context_servers": {
     "portato": {
-      "command": {
-        "path": "portato",
-        "args": ["mcp"]
-      }
+      "command": "portato",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-**opencode** (`opencode.json`):
+**opencode** (`opencode.jsonc`; `protocol: "legacy"` skips the probe for a newer protocol revision):
 
-```json
+```jsonc
 {
   "mcp": {
-    "portato": {
-      "type": "local",
-      "command": ["portato", "mcp"]
+    "servers": {
+      "portato": {
+        "type": "local",
+        "command": ["portato", "mcp"],
+        "protocol": "legacy"
+      }
     }
   }
 }
