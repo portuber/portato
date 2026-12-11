@@ -63,6 +63,28 @@ golangci-lint v1.x). Before closing a phase, ensure all of these are clean:
 - `golangci-lint run ./...` is clean (i.e. `make lint`);
 - the phase's tests are green, e.g. `go test ./internal/config/... -v`.
 
+## CI
+
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests:
+vet, fmt, test (`-race`) and lint on Linux, cross-compile for six targets, a
+Windows smoke job, and vet + test on macOS. Two states there are not code
+failures:
+
+- The macOS job is **skipped** while the repository variable
+  `PAUSE_MACOS_CI` is set (Settings -> Secrets and variables -> Actions).
+  It pauses the job while GitHub-hosted macOS runners are short; remove
+  the variable once they are available again.
+- A job **cancelled** about 15 minutes after queueing, with the annotation
+  "The job was not acquired by Runner of type hosted", never ran: GitHub
+  had no runner for it. Re-run it later; `timeout-minutes` plays no part.
+
+`security.yml` runs govulncheck on pull requests, pushes and weekly. When
+it fails on a reachable stdlib vulnerability, raise the `toolchain` line in
+`go.mod` to the version the scan names as the fix: `make release` runs the
+same scan under the pinned toolchain and aborts on findings. Run the scan
+as `GOTOOLCHAIN=<pinned> govulncheck ./...`; a bare `go` picks the newest
+local toolchain when it is newer than the pinned one.
+
 ## Phases (GSD)
 
 - Phase statuses are `[ ]` (pending) / `[~]` (in progress) / `[x]` (done), kept
