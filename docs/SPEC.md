@@ -139,6 +139,11 @@ extension and the CLI. It speaks MCP over stdio (newline-delimited JSON-RPC
 - The server speaks protocol revision 2025-06-18 and echoes 2024-11-05 and
   2025-03-26; anything newer gets 2025-06-18. `outputSchema` and
   `structuredContent` are sent only on 2025-06-18.
+- A request cancelled with `notifications/cancelled` gets no response. A
+  cancellation for an unknown or an already answered request is ignored, as
+  the 2025-06-18 specification allows.
+- The session ends on EOF on stdin, on SIGTERM or on SIGINT, and the process
+  exits 0. A signal cancels the in-flight requests instead of answering them.
 
 **Never exposed over MCP:** secrets (identity passphrases, passwords, socks5
 credentials), `accept-host` and any host-key handling, the raw config
