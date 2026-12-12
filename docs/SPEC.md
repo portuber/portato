@@ -214,7 +214,11 @@ of dialing the daemon, so a broken daemon is a finding, not a tool error.
   `update_tuber` is read-modify-persist: read the tuber via `GET /config`,
   overlay the shared `config.TuberPatch` (the same merge `portato set` builds
   from its flags) with the fields the call passed, send the merged tuber via
-  `PUT /tubers/{name}`. Untouched fields survive by construction; the result
+  `PUT /tubers/{name}`. Untouched fields survive by construction, and an
+  optional field clears with an empty string exactly like `portato set
+  --jump ""` (password_auth clears with `inherit`, tags with `[]`); an
+  explicit JSON null is an error in every argument - present means a value,
+  absent means untouched. The result
   is a sanitized view (name, type, ssh, local, remote, identity, jump, tags,
   enabled, password_auth, socks5_user, state, error). There is no `type`
   argument and no rename: `portato set` has neither.

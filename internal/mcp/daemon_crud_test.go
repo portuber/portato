@@ -55,9 +55,12 @@ type crudEntry struct {
 	SSH          string   `json:"ssh"`
 	Local        string   `json:"local"`
 	Remote       string   `json:"remote"`
+	Identity     string   `json:"identity"`
+	Jump         string   `json:"jump"`
 	Enabled      bool     `json:"enabled"`
 	PasswordAuth string   `json:"password_auth"`
 	Tags         []string `json:"tags"`
+	Socks5User   string   `json:"socks5_user"`
 	State        string   `json:"state"`
 }
 
@@ -305,6 +308,26 @@ func TestMCPUpdateTuberViaDaemon(t *testing.T) {
 	text := toolErrText(t, callTool(t, sockPath, "update_tuber", `{"name":"nope","local":"1234"}`))
 	if !strings.Contains(text, `no tuber is named "nope"`) {
 		t.Fatalf("unknown-tuber error = %q", text)
+	}
+}
+
+// TestMCPUpdateTuberClearsFieldsViaDaemon is the CLI-parity check through
+// the real daemon: an empty string clears the optional field, the secret
+// next to it is none of the clear's business and carries over.
+func TestMCPUpdateTuberClearsFieldsViaDaemon(t *testing.T) {
+	_, _, cfgPath, sockPath, _ := crudFixture(t)
+
+	resp := callTool(t, sockPath, "update_tuber", `{"name":"test-db","socks5_user":"","jump":""}`)
+	entry := crudEntryOf(t, resp)
+	if entry.Socks5User != "" || entry.Jump != "" {
+		t.Fatalf("entry = %+v: the empty strings must clear the fields", entry)
+	}
+	got := crudConfigTuber(t, cfgPath, "test-db")
+	if got.Socks5User != "" || got.Jump != "" {
+		t.Fatalf("cleared fields did not persist empty: %+v", got)
+	}
+	if got.Socks5Password != "hunter2" {
+		t.Fatalf("socks5_password = %q, want the carried-over value", got.Socks5Password)
 	}
 }
 

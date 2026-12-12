@@ -687,15 +687,22 @@ func decodeOptionalLines(args map[string]json.RawMessage) (int, error) {
 	return n, nil
 }
 
-// decodeOptionalString decodes an optional string argument with the same
-// validation as decodeRequiredString, reporting whether it was present.
+// decodeOptionalString decodes an optional string argument, reporting
+// whether it was present. An empty string is a valid value: update_tuber
+// clears an optional field with it, mirroring `portato set --jump ""`.
+// The strict non-empty contract stays with decodeRequiredString.
 func decodeOptionalString(args map[string]json.RawMessage, field string) (string, bool, error) {
-	if _, ok := args[field]; !ok {
+	raw, ok := args[field]
+	if !ok {
 		return "", false, nil
 	}
-	val, err := decodeRequiredString(args, field)
-	if err != nil {
-		return "", false, err
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '"' {
+		return "", false, fmt.Errorf("argument %q must be a string", field)
+	}
+	var val string
+	if err := json.Unmarshal(trimmed, &val); err != nil {
+		return "", false, fmt.Errorf("argument %q must be a string", field)
 	}
 	return val, true, nil
 }

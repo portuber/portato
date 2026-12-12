@@ -88,13 +88,13 @@ var (
 			"name":{"type":"string","minLength":1,"description":"Tuber name, one of those listed by list_tubers"},
 			"ssh":{"type":"string","minLength":1,"description":"New SSH target user@host[:port]"},
 			"local":{"type":"string","minLength":1,"description":"New local address: a port, host:port, or 0 for a free port"},
-			"remote":{"type":"string","description":"New remote host:port (type local) or server-side bind host:port (type remote); for type remote an explicit host is required - a bare port binds all interfaces"},
-			"identity":{"type":"string","description":"New private key path (an explicit value is required: pass the default or the ssh-config value to change it back)"},
-			"jump":{"type":"string","description":"New ProxyJump hop or comma-chain"},
+			"remote":{"type":"string","description":"New remote host:port (type local) or server-side bind host:port (type remote); for type remote an explicit host is required - a bare port binds all interfaces; an empty string is only valid for dynamic, whose remote is unused"},
+			"identity":{"type":"string","description":"New private key path (an explicit value is required: pass the default or the ssh-config value to change it back; an empty string clears it, falling back to the default identity)"},
+			"jump":{"type":"string","description":"New ProxyJump hop or comma-chain (an empty string clears it)"},
 			"tags":{"type":"array","items":{"type":"string","minLength":1},"description":"Replacement tag list (an empty array clears the tags)"},
 			"enabled":{"type":"boolean","description":"New enabled state (the daemon starts or stops the tuber accordingly)"},
 			"password_auth":{"type":"string","enum":["on","off","inherit"],"description":"SSH password-auth fallback: on, off, or inherit to drop the setting"},
-			"socks5_user":{"type":"string","description":"New SOCKS5 username for type dynamic (overrides defaults)"}
+			"socks5_user":{"type":"string","description":"New SOCKS5 username for type dynamic (an empty string clears it, falling back to defaults)"}
 		},
 		"required":["name"],
 		"additionalProperties":false

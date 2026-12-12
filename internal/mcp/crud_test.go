@@ -151,8 +151,8 @@ func TestMCPNullArguments(t *testing.T) {
 		{"add_tuber", `{"name":"db","ssh":"u@h","local":"15432","tags":null}`, `argument "tags" must be an array of strings`},
 		{"update_tuber", `{"name":"db","enabled":null}`, `argument "enabled" must be a boolean`},
 		{"update_tuber", `{"name":"db","tags":null}`, `argument "tags" must be an array of strings`},
-		{"update_tuber", `{"name":"db","jump":null}`, `argument "jump" must be a non-empty string`},
-		{"update_tuber", `{"name":"db","password_auth":null}`, `argument "password_auth" must be a non-empty string`},
+		{"update_tuber", `{"name":"db","jump":null}`, `argument "jump" must be a string`},
+		{"update_tuber", `{"name":"db","password_auth":null}`, `argument "password_auth" must be a string`},
 	}
 	for _, tc := range cases {
 		text := toolErrorText(t, callToggleTool(t, crudDial(f), tc.tool, tc.args))
@@ -328,6 +328,48 @@ func TestMCPUpdateTuberPasswordAuth(t *testing.T) {
 		if view.PasswordAuth != want {
 			t.Errorf("%s: password_auth = %q, want %q", args, view.PasswordAuth, want)
 		}
+	}
+}
+
+// TestMCPUpdateTuberClearsFields mirrors the CLI contract: an empty string
+// clears an optional field, exactly like `portato set --jump ""`. The
+// required fields stay non-empty, and password_auth clears with its own
+// value (inherit) instead.
+func TestMCPUpdateTuberClearsFields(t *testing.T) {
+	f := &fakeDaemon{config: fakeCrudConfig(), statuses: fakeCrudStatuses()}
+	resp := callToggleTool(t, crudDial(f), "update_tuber",
+		`{"name":"db","jump":"","identity":"","socks5_user":""}`)
+	view := crudView(t, resp)
+	if view.Jump != "" || view.Identity != "" || view.Socks5User != "" {
+		t.Fatalf("the empty strings must clear the fields: %+v", view)
+	}
+	got := f.updated[0].tuber
+	if got.Jump != "" || got.Identity != "" || got.Socks5User != "" {
+		t.Fatalf("the cleared fields must persist empty: %+v", got)
+	}
+	if got.SSH != "u@h:22" || got.Remote != "127.0.0.1:5432" || len(got.Tags) != 1 || got.Tags[0] != "prod" {
+		t.Fatalf("untouched fields changed: %+v", got)
+	}
+
+	// The required fields reject the empty string: they have no clear
+	// state to go to.
+	for _, field := range []string{"ssh", "local"} {
+		args := fmt.Sprintf(`{"name":"db","%s":""}`, field)
+		text := toolErrorText(t, callToggleTool(t, crudDial(f), "update_tuber", args))
+		if !strings.Contains(text, fmt.Sprintf("argument %q is required", field)) {
+			t.Errorf("%s: error %q, want the required-argument error", args, text)
+		}
+	}
+	// password_auth clears with inherit, not with the empty string.
+	text := toolErrorText(t, callToggleTool(t, crudDial(f), "update_tuber", `{"name":"db","password_auth":""}`))
+	if !strings.Contains(text, "must be on, off or inherit") {
+		t.Errorf("empty password_auth: error %q, want the enum error", text)
+	}
+	// An empty remote on a non-dynamic tuber hits the same validation the
+	// CLI set hits: remote is a required field there.
+	text = toolErrorText(t, callToggleTool(t, crudDial(f), "update_tuber", `{"name":"db","remote":""}`))
+	if !strings.Contains(text, `argument "remote" is required for type local`) {
+		t.Errorf("empty remote: error %q, want the required-argument error", text)
 	}
 }
 
