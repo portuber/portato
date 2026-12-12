@@ -49,6 +49,8 @@ func init() {
 	disableCmd.ValidArgsFunction = tuberNameCompletion
 	restartCmd.ValidArgsFunction = tuberNameCompletion
 	forwardCmd.ValidArgsFunction = tuberNameCompletion
+	statusCmd.ValidArgsFunction = tuberNameCompletion
+	waitCmd.ValidArgsFunction = tuberNameCompletion
 }
 
 // tagValueCompletion is the --tag flag completer for enable/disable/restart. It

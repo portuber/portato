@@ -211,6 +211,8 @@ func Execute() error {
 		attachCmd,
 		listCmd,
 		logsCmd,
+		statusCmd,
+		waitCmd,
 		enableCmd,
 		disableCmd,
 		restartCmd,
@@ -247,12 +249,17 @@ func Execute() error {
 // silent). It mirrors cobra's ExecuteC condition exactly — cobra prints when
 // neither the command nor the root silences errors — so every error is
 // printed exactly once: this covers RunE returns, argument validators and
-// flag parsing alike, which no per-path print could.
+// flag parsing alike, which no per-path print could. An empty message means
+// the command already printed what the user needs (Phase 54 verdict codes:
+// the state or verdict line on stdout), so nothing is duplicated on stderr.
 func printSilencedError(cmd *cobra.Command, err error) {
 	if err == nil || cmd == nil {
 		return
 	}
 	if !cmd.SilenceErrors || rootCmd.SilenceErrors {
+		return
+	}
+	if err.Error() == "" {
 		return
 	}
 	fmt.Fprintln(cmd.ErrOrStderr(), err)
