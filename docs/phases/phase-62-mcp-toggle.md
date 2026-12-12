@@ -1,7 +1,7 @@
 ---
 phase: 62
 title: "MCP server: toggle tools + `--readonly`"
-status: todo
+status: in-progress
 depends_on: [54, 61]
 ---
 
