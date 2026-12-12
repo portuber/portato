@@ -189,3 +189,80 @@ func TestWaitForZeroTimeoutWaitsForever(t *testing.T) {
 		t.Error("wait returned before the cancel; the zero timeout was not honoured as infinite")
 	}
 }
+
+// pendingHostLister always reports a tuber in Error with an unknown host key
+// pending (the state a dial with accept_new_hosts: false settles into).
+type pendingHostLister struct{}
+
+func (pendingHostLister) List() ([]forward.Status, error) {
+	return []forward.Status{{
+		Name:               "db",
+		Type:               "local",
+		Local:              "5432",
+		Remote:             "bastion:5432",
+		State:              forward.Error,
+		Error:              "host key rejected",
+		PendingHost:        "bastion:22",
+		PendingFingerprint: "SHA256:abc",
+	}}, nil
+}
+
+func TestWaitSettledOnPendingHost(t *testing.T) {
+	// A pending host key settles immediately: no amount of further waiting
+	// changes anything until the user decides, so the answer carries the
+	// pending fields instead of the budget being burned.
+	l := pendingHostLister{}
+	res, err := WaitSettled(context.Background(), l, "db", 5*time.Second)
+	if err != nil {
+		t.Fatalf("WaitSettled: %v", err)
+	}
+	if res.Outcome != WaitPendingHost {
+		t.Fatalf("outcome = %v, want pending-host", res.Outcome)
+	}
+	if res.Status.PendingHost != "bastion:22" || res.Status.PendingFingerprint != "SHA256:abc" {
+		t.Fatalf("status = %+v, want the pending host fields", res.Status)
+	}
+}
+
+func TestWaitSettledStillWaitsOnPlainError(t *testing.T) {
+	// Error without a pending host key keeps waiting: the reconnect loop
+	// backs off and retries, exactly like WaitFor.
+	l := &scriptedLister{states: []forward.State{forward.Error}}
+	res, err := WaitSettled(context.Background(), l, "db", 300*time.Millisecond)
+	if err != nil {
+		t.Fatalf("WaitSettled: %v", err)
+	}
+	if res.Outcome != WaitTimeout {
+		t.Fatalf("outcome = %v, want timeout", res.Outcome)
+	}
+	if res.Status.State != forward.Error {
+		t.Fatalf("last state = %s, want error", res.Status.State)
+	}
+}
+
+func TestWaitSettledConnected(t *testing.T) {
+	l := &scriptedLister{states: []forward.State{forward.Off, forward.Connecting, forward.Connected}}
+	res, err := WaitSettled(context.Background(), l, "db", 5*time.Second)
+	if err != nil {
+		t.Fatalf("WaitSettled: %v", err)
+	}
+	if res.Outcome != WaitConnected {
+		t.Fatalf("outcome = %v, want connected", res.Outcome)
+	}
+}
+
+func TestWaitForIgnoresPendingHost(t *testing.T) {
+	// The CLI wait contract is unchanged: only Connected settles WaitFor; a
+	// pending host key is a plain waitable state there.
+	l := pendingHostLister{}
+	res, err := WaitFor(context.Background(), l, "db", 300*time.Millisecond)
+	if err != nil {
+		t.Fatalf("WaitFor: %v", err)
+	}
+	if res.Outcome != WaitTimeout {
+		t.Fatalf("outcome = %v, want timeout", res.Outcome)
+	}
+	if res.Status.PendingHost != "bastion:22" {
+		t.Fatalf("status = %+v, want the pending host carried through", res.Status)
+	}
+}
