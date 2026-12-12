@@ -77,6 +77,24 @@ func (c *Client) Healthz() error {
 	return c.get("/healthz", &resp)
 }
 
+// DaemonVersion reports the build version the daemon serves at GET /healthz
+// ("dev" on an unstamped build). The MCP server compares it with its own
+// embedded version to warn when the two binaries come from different
+// releases (Phase 64: a bundle ships its own copy of the binary).
+func (c *Client) DaemonVersion() (string, error) {
+	var resp struct {
+		OK      bool   `json:"ok"`
+		Version string `json:"version"`
+	}
+	if err := c.get("/healthz", &resp); err != nil {
+		return "", err
+	}
+	if !resp.OK {
+		return "", fmt.Errorf("daemon reported not ok at /healthz")
+	}
+	return resp.Version, nil
+}
+
 // HealthzCtx is a context-aware liveness probe. The smart launcher uses it
 // with a short deadline (200ms) so a missing daemon does not stall startup.
 func (c *Client) HealthzCtx(ctx context.Context) error {

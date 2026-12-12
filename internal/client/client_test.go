@@ -112,3 +112,30 @@ func TestClient_NoTokenSendsNoHeader(t *testing.T) {
 		t.Fatalf("server saw Authorization %q, want empty (no token file)", h)
 	}
 }
+
+// TestClient_DaemonVersion pins the /healthz body contract for the version
+// the MCP server compares against its own (Phase 64): the daemon answers
+// {"ok":true,"version":"..."} and DaemonVersion returns the version string
+// as-is, without the caller needing to know the body shape.
+func TestClient_DaemonVersion(t *testing.T) {
+	sock := filepath.Join(shortSocketDir(t), "s.sock")
+	stop := startUnixServer(t, sock, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true,"version":"1.10.0"}`))
+	})
+	defer stop()
+
+	c := client.New(sock)
+	ver, err := c.DaemonVersion()
+	if err != nil {
+		t.Fatalf("DaemonVersion: %v", err)
+	}
+	if ver != "1.10.0" {
+		t.Fatalf("DaemonVersion = %q, want %q", ver, "1.10.0")
+	}
+}

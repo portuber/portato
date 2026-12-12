@@ -345,6 +345,9 @@ func (s *Server) handleToolsCall(ctx context.Context, raw json.RawMessage) (any,
 		return nil, &rpcError{Code: codeInvalidParams, Message: "unknown tool: " + p.Name}
 	}
 	res := t.Handler(ctx, p.Arguments)
+	if warn := s.versionWarning(); warn != "" {
+		res.Content = append([]textContent{{Type: "text", Text: warn}}, res.Content...)
+	}
 	if !s.supportsStructured() {
 		res.StructuredContent = nil
 	}

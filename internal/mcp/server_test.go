@@ -38,6 +38,10 @@ type fakeDaemon struct {
 	added       []config.Tuber
 	updated     []updatedCall
 	crudErr     error
+
+	// daemonVersion is what DaemonVersion reports; the zero value ("") is
+	// not comparable, so by default no version warning is prepended.
+	daemonVersion string
 }
 
 // updatedCall records one UpdateTuber call: the name asked for and the
@@ -45,6 +49,10 @@ type fakeDaemon struct {
 type updatedCall struct {
 	name  string
 	tuber config.Tuber
+}
+
+func (f *fakeDaemon) DaemonVersion() (string, error) {
+	return f.daemonVersion, nil
 }
 
 func (f *fakeDaemon) List() ([]forward.Status, error) {

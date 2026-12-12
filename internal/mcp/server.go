@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 
@@ -43,6 +44,7 @@ type DaemonClient interface {
 	Config() (*config.Config, error)
 	AddTuber(t config.Tuber) error
 	UpdateTuber(name string, t config.Tuber) error
+	DaemonVersion() (string, error)
 }
 
 // Options configures a Server. ReadOnly drops the mutating tools:
@@ -308,6 +310,40 @@ func negotiateVersion(clientVersion string) string {
 		return clientVersion
 	}
 	return protocolLatest
+}
+
+// versionWarning is the one-line notice every tool result carries when this
+// binary's embedded version differs from the daemon's (Phase 64: a registry
+// bundle ships its own copy of the binary, which can be older or newer than
+// the daemon it talks to). It is empty when the versions match, when either
+// side is not comparable (dev and unstamped builds; the Phase 49 rule), or
+// when the daemon is unreachable (the tool's own error already says that).
+// The check dials per tools/call, so a daemon that self-updated and
+// restarted is re-checked on the next call, not once per session.
+func (s *Server) versionWarning() string {
+	if !comparableVersion(s.version) {
+		return ""
+	}
+	c, err := s.dial()
+	if err != nil {
+		return ""
+	}
+	daemonVer, err := c.DaemonVersion()
+	if err != nil || !comparableVersion(daemonVer) {
+		return ""
+	}
+	if daemonVer == s.version {
+		return ""
+	}
+	return fmt.Sprintf("warning: this portato binary (%s) and the daemon (%s) are different releases; update one so both run the same version", s.version, daemonVer)
+}
+
+// comparableVersion reports whether v can take part in the version warning.
+// Embedded release versions ("1.10.0", with or without the v) can; dev and
+// unstamped builds cannot (update.ParseVersion's rule, kept local so the
+// server does not import the update checker for one string comparison).
+func comparableVersion(v string) bool {
+	return v != "" && v != "dev"
 }
 
 func (s *Server) supportsStructured() bool {
