@@ -86,8 +86,8 @@ field-loss bug), 53 CLI CRUD (`add`/`set`/`rm`), 54 status/exit codes,
 55 metadata-only refresh, 56 port preflight, 60 ssh-config leniency + CLI
 failure visibility (from issue #4 follow-ups), 61 MCP server, read-only
 tools, 62 MCP toggle tools + `--readonly`, 63 MCP create/update +
-`doctor`. Pending `[ ]`, in the recommended order: the MCP stage 64
-(registry listing); then the engine
+`doctor`. In progress `[~]`: 64 MCP registry listing. Pending `[ ]`,
+in the recommended order: the engine
 batch — 57 foundation (unified reconnect driver + typed events) gating 58
 fast reconnect and 59 hooks/notifications. Per-tunnel stats is deferred
 pending real demand (see the note at the candidate list).
@@ -270,11 +270,12 @@ Phases 61-64.
 - **Phase 61** - MCP server, read-only tools (done, `[x]`): promoted from the candidate list (item 7) - stage one of `portato mcp`, a stdio MCP server that is one more client of the daemon (a hand-written JSON-RPC layer, so no MCP SDK reaches the binary: about +50 KB on the stripped release binary, measured; the official `go-sdk` is a test-only client that checks conformance). `list_tubers` and `get_tuber_logs` (one tunnel, Info and above, at most 200 lines); the server starts without a daemon and every tool names the fix. No daemon or IPC change, so `ipcProtocolVersion` stays. depends_on [].
 - **Phase 62** - MCP server, toggle tools + `--readonly` (done, `[x]`): `enable_tuber`, `disable_tuber`, `restart_tuber` (one tunnel or a `tag` group); enable and restart wait for the resulting state through the Phase 54 wait poll; a pending host key is reported with its fingerprint and left to the TUI; `--readonly` leaves the mutating tools out of `tools/list`. depends_on [54, 61].
 - **Phase 63** - MCP server, `add_tuber` / `update_tuber` + `doctor` (done, `[x]`): create a tunnel from a description and change the given fields of one (read-modify-persist, secrets carried over and never returned; a bare-port `remote` bind is refused); the `doctor` tool returns the Phase 54 `doctor --json` findings; no `delete_tuber`, `portato rm` stays. depends_on [54, 61].
-- **Phase 64** - MCP server, registry listing (pending, `[ ]`): an `.mcpb` bundle on each GitHub Release plus `server.json` published to the official MCP registry on `v*` tags, so VS Code's MCP gallery and other aggregators can install the server; `portato mcp` warns when its version differs from the daemon's. depends_on [62, 63].
+- **Phase 64** - MCP server, registry listing (in progress, `[~]`): an `.mcpb` bundle on each GitHub Release plus `server.json` published to the official MCP registry on `v*` tags, so VS Code's MCP gallery and other aggregators can install the server; `portato mcp` warns when its version differs from the daemon's. depends_on [62, 63].
 
 ## Current work
 
-**Phases 0-56, 60-63: all `[x]`; pending: 57-59 and 64 (`[ ]`).** The
+**Phases 0-56, 60-63: all `[x]`; in progress: 64; pending: 57-59
+(`[ ]`).** The
 most recent batch:
 
 - **Phase 55** — metadata-only refresh: a tags-only edit routes through the

@@ -1,7 +1,7 @@
 ---
 phase: 64
 title: "MCP server: registry listing"
-status: todo
+status: in-progress
 depends_on: [62, 63]
 ---
 
