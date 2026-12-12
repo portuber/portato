@@ -66,9 +66,10 @@ portato restart <name> -> CLI: restart a tunnel
 portato reload         -> CLI: force the running daemon to re-read config.yaml (Phase 28)
 portato stop           -> CLI: gracefully stop the running daemon — SIGTERM via the marker PID (Phase 27)
 portato mcp            -> stdio MCP server (JSON-RPC 2.0, hand-written protocol layer, no MCP SDK in the
-                           binary). Read-only tools (`list_tubers`, `get_tuber_logs`) plus the toggle tools
-                           (`enable_tuber`, `disable_tuber`, `restart_tuber`) backed by the running daemon;
-                           `--readonly` drops the toggles; never starts the daemon (Phases 61-62; contract below)
+                           binary). Read-only tools (`list_tubers`, `get_tuber_logs`, `doctor`) plus the toggle
+                           tools (`enable_tuber`, `disable_tuber`, `restart_tuber`) and the CRUD tools
+                           (`add_tuber`, `update_tuber`) backed by the running daemon; `--readonly` drops every
+                           mutating tool; never starts the daemon (Phases 61-63; contract below)
 portato socket-path    -> CLI: print where the daemon IPC socket and token file live plus the binary
                            version (client discovery precedence: --socket/PORTATO_SOCKET -> marker ->
                            runtime path; computed without a running daemon). `--json`: one JSON document
@@ -162,21 +163,27 @@ doctor tool reads them; `internal/cmd` imports `internal/mcp`, so the
 findings cannot live there). The exit code is unchanged: non-zero on any
 failed check.
 
-### MCP server contract (`portato mcp`, Phases 61-62)
+### MCP server contract (`portato mcp`, Phases 61-63)
 
 `portato mcp` is one more client of the daemon, next to the TUI, the VS Code
 extension and the CLI. It speaks MCP over stdio (newline-delimited JSON-RPC
 2.0) and talks to the daemon through the same calls as the CLI: `GET /tubers`,
-`GET /logs`, and the toggle calls `POST /tubers/{name}/enable|disable|restart`.
-It adds no IPC endpoint.
+`GET /logs`, the toggle calls `POST /tubers/{name}/enable|disable|restart`,
+and the CRUD calls `GET /config`, `POST /tubers`, `PUT /tubers/{name}`. It
+adds no IPC endpoint. The doctor tool is the exception: it runs the local
+diagnostics corpus (`internal/doctor`) in the server's own process instead
+of dialing the daemon, so a broken daemon is a finding, not a tool error.
 
 | Tool | Arguments | Daemon calls | Returns |
 |------|-----------|--------------|---------|
 | `list_tubers` | none | `GET /tubers` | `{"tubers": [...]}`: name, type, state, local and remote address, error, tags, and a pending unknown host key as host + fingerprint |
 | `get_tuber_logs` | `name` (required), `lines` | `GET /tubers`, `GET /logs` | `{"lines": [...]}`: the most recent log entries at Info or above for that tuber |
+| `doctor` | none | none (local corpus) | `{"findings": [...], "failed": N}`: the same findings as `doctor --json` |
 | `enable_tuber` | `name` or `tag` (exactly one), `wait_seconds` | `GET /tubers`, `POST /tubers/{name}/enable` | `{"tubers": [...]}`: one entry per tuber with the settled state |
 | `disable_tuber` | `name` or `tag` (exactly one) | `GET /tubers`, `POST /tubers/{name}/disable` | `{"tubers": [...]}`: the off state per tuber |
 | `restart_tuber` | `name` or `tag` (exactly one), `wait_seconds` | `GET /tubers`, `POST /tubers/{name}/restart` | `{"tubers": [...]}`: one entry per tuber with the settled state |
+| `add_tuber` | `name`, `ssh`, `local` (required); `type`, `remote` (required unless dynamic), `identity`, `jump`, `tags`, `enabled`, `password_auth`, `socks5_user` | `GET /tubers`, `POST /tubers` | `{"tuber": {...}}`: the sanitized view of the created tuber and its state |
+| `update_tuber` | `name` (required) plus any of `ssh`, `local`, `remote`, `identity`, `jump`, `tags`, `enabled`, `password_auth`, `socks5_user` | `GET /config`, `PUT /tubers/{name}` | `{"tuber": {...}}`: the sanitized view of the merged tuber and its state |
 
 - `lines` defaults to 50 and is capped at 200. Entries below Info are dropped:
   the ring's Debug lines name the destination of every forwarded connection.
@@ -198,9 +205,46 @@ It adds no IPC endpoint.
 - An unknown host key is reported as host and fingerprint with the instruction
   to accept it in the TUI; no tool accepts a key, so `known_hosts` never
   changes through MCP.
-- Every tool needs a running daemon. Without one the server still starts and
-  every call returns a tool error that carries the daemon-down hint. The
-  server never starts or stops the daemon.
+- `add_tuber` and `update_tuber` mirror `portato add` / `portato set` on
+  purpose: one set of names and validation rules, so a user reading the
+  README recognizes both. `add_tuber` creates the tuber disabled unless
+  `enabled` is true (the daemon's reload then starts an enabled one) and
+  persists through the comment-preserving patch; the daemon re-validates the
+  prospective config, and its rejection is the tool error text.
+  `update_tuber` is read-modify-persist: read the tuber via `GET /config`,
+  overlay the shared `config.TuberPatch` (the same merge `portato set` builds
+  from its flags) with the fields the call passed, send the merged tuber via
+  `PUT /tubers/{name}`. Untouched fields survive by construction; the result
+  is a sanitized view (name, type, ssh, local, remote, identity, jump, tags,
+  enabled, password_auth, socks5_user, state, error). There is no `type`
+  argument and no rename: `portato set` has neither.
+- **No tool takes or returns a secret.** There is no `socks5_password`, SSH
+  password or passphrase argument; the input schemas carry
+  `additionalProperties: false`, so passing one is an unknown-argument error.
+  No result has a field a secret could land in. A `dynamic` tunnel inherits
+  `defaults.socks5_*`; if it needs its own pair, the user sets it outside the
+  MCP session. The tuber's existing `socks5_password` passes through an
+  update in memory and over the same authenticated 0600 socket the TUI
+  editor uses - it never reaches the MCP surface.
+- **Bind guard:** for `type: remote` a bare port in `remote` binds all
+  interfaces on the SSH server (it means `*:port`), so both tools refuse it
+  and name the fix: an explicit `127.0.0.1:port` for loopback,
+  `0.0.0.0:port` for every interface. `update_tuber` guards only the value
+  the call provides; a pre-existing bare-port bind the call does not touch
+  carries over, because it was not chosen here.
+- `doctor` returns the findings corpus `doctor --json` prints, minus the
+  CLI's binary-identity envelope: `{"findings":[{"check","status","detail"}],
+  "failed":N}` with status `ok|info|fail`. It is read-only (it stays listed
+  under `--readonly`) and takes no arguments: there is no probe, because
+  `--probe` opens an SSH connection to every configured host and no tool
+  does that. A failed check does not fail the call - read the findings.
+- There is no `delete_tuber`. Deleting is irreversible, so it stays with
+  `portato rm <name> --yes`.
+- Every tunnel tool needs a running daemon. Without one the server still
+  starts and every call returns a tool error that carries the daemon-down
+  hint. The server never starts or stops the daemon. `doctor` is the
+  exception: it runs locally and answers without a daemon (a down daemon is
+  one of its findings).
 - Annotations are explicit: `readOnlyHint: true` on the read-only tools,
   `idempotentHint` on enable and disable, `destructiveHint: false` on all.
 - `--readonly` leaves the mutating tools out of `tools/list` and a call to one
@@ -219,8 +263,9 @@ It adds no IPC endpoint.
   exits 0. A signal cancels the in-flight requests instead of answering them.
 
 **Never exposed over MCP:** secrets (identity passphrases, passwords, socks5
-credentials), `accept-host` and any host-key handling, the raw config
-(`GET /config`), ad-hoc `forward`, the daemon and autostart lifecycle (`stop`,
+credentials - no tool takes or returns one), `accept-host` and any host-key
+handling, the raw config (`GET /config` is `update_tuber`'s internal read; it
+is never returned), ad-hoc `forward`, the daemon and autostart lifecycle (`stop`,
 `reload`, `install`, `uninstall`, `update apply`), and removing a tunnel,
 which stays with `portato rm`.
 
@@ -247,9 +292,10 @@ portato/
 │   │   └── server.go
 │   ├── client/                # HTTP client with a unix-socket dialer
 │   │   └── client.go
-│   ├── mcp/                   # stdio MCP server: hand-written JSON-RPC layer + tool registry (Phases 61-62)
+│   ├── mcp/                   # stdio MCP server: hand-written JSON-RPC layer + tool registry (Phases 61-63)
 │   │   ├── server.go
-│   │   └── tools.go
+│   │   ├── tools.go
+│   │   └── crud_tools.go      # add_tuber / update_tuber / doctor + the sanitized views
 │   ├── tui/                   # bubbletea: model/update/view/styles
 │   │   ├── model.go
 │   │   ├── list.go            # main screen — the tunnel list

@@ -44,7 +44,7 @@ The single binary works in several modes:
 | `portato set <name>`        | Update only the given fields of a tunnel (everything else carries over untouched) |
 | `portato rm <name>`         | Remove a tunnel (asks unless `--yes`) |
 | `portato stop`               | Stop the running daemon (graceful, via SIGTERM)                     |
-| `portato mcp`                | Run a stdio MCP server for AI agents: read-only tuber tools plus enable/disable/restart (`--readonly` drops the toggles) |
+| `portato mcp`                | Run a stdio MCP server for AI agents: read-only tools (list, logs, doctor) plus enable/disable/restart and add/update (`--readonly` drops every mutating tool) |
 | `portato install`            | Install system autostart (launchd / systemd --user / SCM on Windows)|
 | `portato uninstall`          | Remove system autostart                                             |
 | `portato add-identity <path>`| Cache a passphrase for a passphrase-protected SSH key (OS keyring)  |
@@ -159,28 +159,40 @@ yourself.
 
 The CLI commands need a running daemon (`portato daemon`, or `portato
 install` for autostart); `portato logs` reads the log file and works without
-one. Creating and removing tunnels (`portato add` / `set` / `rm`) is left to
-the user: `--socks5-pass` takes a password on the command line, and `rm`
-removes a tunnel for good.
+one. Creating and changing tunnels is the user's or the agent's call (`portato
+add` / `set`, or the MCP tools below); removing one stays with `portato rm`,
+and so does every secret: `--socks5-pass` takes a password on the command
+line, and `rm` removes a tunnel for good.
 
 #### MCP server (`portato mcp`)
 
 `portato mcp` runs a stdio Model Context Protocol server backed by the running
-daemon: the read-only tools (`list_tubers`, `get_tuber_logs`) plus the toggle
-tools `enable_tuber`, `disable_tuber` and `restart_tuber` (one tuber or a
-`tag`; enable and restart wait for the resulting state, a pending host key is
-reported with its fingerprint). It never starts the daemon and never exposes
-secrets, host-key acceptance, raw config, or tunnel deletion.
+daemon: the read-only tools (`list_tubers`, `get_tuber_logs`, `doctor`), the
+toggle tools `enable_tuber`, `disable_tuber` and `restart_tuber` (one tuber or
+a `tag`; enable and restart wait for the resulting state, a pending host key
+is reported with its fingerprint), and the change tools `add_tuber` and
+`update_tuber` (they mirror `portato add` / `set`: only the fields the agent
+passes change, everything else carries over). It never starts the daemon and
+never exposes secrets, host-key acceptance, raw config, or tunnel deletion.
 
-`portato mcp --readonly` serves only the read-only tools: the toggle tools are
-absent from `tools/list` and a call to one is rejected. Which to pick:
+The no-secrets rule is absolute: no tool takes or returns a `socks5_password`,
+SSH password or passphrase (a dynamic tunnel inherits `defaults.socks5_*`; set
+its own pair in `config.yaml` or the TUI). For a `remote` tunnel both change
+tools refuse a bare-port `remote` (that binds all interfaces on the server)
+and ask for an explicit `127.0.0.1:port` or `0.0.0.0:port`. The `doctor` tool
+returns the same findings as `portato doctor --json` and needs no daemon.
 
-- **Full server (recommended for your own machine).** The toggle tools are the
-  point: an agent can bring a dropped tunnel back up, or disable one for the
-  night, without you. Enable and disable persist to `config.yaml`; restart
-  does not write it.
+`portato mcp --readonly` serves only the read-only tools: the mutating tools
+are absent from `tools/list` and a call to one is rejected. Which to pick:
+
+- **Full server (recommended for your own machine).** The toggle and change
+  tools are the point: an agent can bring a dropped tunnel back up, disable
+  one for the night, or add the tunnel you just asked for in chat - without
+  you. Enable and disable persist to `config.yaml`; restart does not write
+  it.
 - **`--readonly`** when the client is shared or less trusted: the agent can
-  inspect status and logs, and everything it can do changes nothing.
+  inspect status, logs and the setup diagnosis, and everything it can do
+  changes nothing.
 
 The snippets below assume `portato` is on the `PATH` of the client. A desktop
 editor usually does not see the shell's `PATH`, so give the absolute path
