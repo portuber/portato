@@ -38,6 +38,12 @@ builds:
       - -X github.com/portuber/portato/internal/cmd.version={{.Version}}
       - -X github.com/portuber/portato/internal/cmd.commit={{.Commit}}
       - -X github.com/portuber/portato/internal/cmd.date={{.Date}}
+    hooks:
+      # Post-build: pack each target's binary into an .mcpb bundle for the
+      # MCP registry (Phase 64). The bundles land in dist/mcp/ and are
+      # uploaded + checksummed through the extra_files sections below.
+      post:
+        - cmd: ./scripts/mcpb-pack.sh "{{ .Path }}" "{{ .Target }}" "{{ .Version }}"
 
 archives:
   - id: default
@@ -62,12 +68,22 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  # The .mcpb bundles (Phase 64) get their SHA-256 recorded alongside the
+  # archives; server.json's fileSha256 (what registry clients verify) is
+  # stamped by the publish workflow from the same files.
+  extra_files:
+    - glob: ./dist/mcp/*.mcpb
 
 # On a `git tag vX.Y.Z` push, goreleaser publishes the GitHub Release (the
 # owner/repo is inferred from the origin remote) and the tap/bucket commits
 # below. `make snapshot` (goreleaser --snapshot) skips all publishing.
 release:
   draft: false
+  # The .mcpb bundles (Phase 64) ride the same Release: built by the
+  # builds.portato post-hook into dist/mcp/, uploaded as release assets,
+  # and referenced by server.json in the MCP registry.
+  extra_files:
+    - glob: ./dist/mcp/*.mcpb
 
 homebrew_casks:
   # Homebrew Cask -> https://github.com/portuber/homebrew-tap (Casks/portato.rb)
