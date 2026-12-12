@@ -3,7 +3,7 @@
 // socket permissions, autostart, logs, the update-check state, and (opt-in)
 // the server-side forwarding probe. It collects structured Findings so the
 // CLI can render text (the classic `portato doctor`) or JSON
-// (`doctor --json`), and so the upcoming MCP doctor tool can return the same
+// (`doctor --json`), and so the MCP doctor tool can return the same
 // findings - which is why the corpus lives outside internal/cmd: cmd imports
 // the MCP server package, so the MCP server can never import cmd.
 package doctor
@@ -59,7 +59,7 @@ func (s Status) Glyph() string {
 }
 
 // Finding is one check result. The JSON tags shape `doctor --json` and the
-// upcoming MCP doctor tool.
+// MCP doctor tool.
 type Finding struct {
 	Check  string `json:"check"`
 	Status Status `json:"status"`

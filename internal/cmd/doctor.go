@@ -55,8 +55,8 @@ func init() {
 
 // Overridable seams so tests can drive the daemon/wedged check without a real
 // daemon, marker, PID or `ps` invocation. They are wired into doctor.Options;
-// the corpus itself lives in internal/doctor (reachable by the upcoming MCP
-// doctor tool, which cannot import this package).
+// the corpus itself lives in internal/doctor (reachable by the MCP doctor
+// tool, which cannot import this package).
 var (
 	doctorResolveSocket    = daemon.ResolveSocket
 	doctorDiscoveryPath    = daemon.DiscoveryPath

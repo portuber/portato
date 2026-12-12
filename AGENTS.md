@@ -39,7 +39,7 @@ internal/
   service/            autostart: launchd/systemd (phase 6)
   log/                slog setup + rotating writer (phase 13)
   sshtest/            in-process SSH server test fixture (phase 16 E2E)
-  mcp/                stdio MCP server, read-only tools (phase 61)
+  mcp/                stdio MCP server: read-only, toggle and CRUD tools (phases 61-63)
   health/             status/wait verdict poll over the daemon list (phase 54)
   doctor/             doctor findings corpus, text + --json (phase 54)
 ```
