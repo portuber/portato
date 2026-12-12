@@ -9,7 +9,7 @@ import (
 // ProcessIsPortato reports whether pid is a running portato process, best
 // effort, via `ps`. It guards wedged-daemon recovery against PID reuse (a dead
 // daemon whose PID the OS reassigned to an unrelated process). A false
-// negative only skips recovery — it never causes a wrong signal. The wedged
+// negative only skips recovery - it never causes a wrong signal. The wedged
 // scenario is unix-specific (macOS), so the windows lack of `ps` (a false
 // negative) simply falls through to "no daemon running", which is correct
 // there. Exported so the CLI can keep it as its own overridable seam.

@@ -41,7 +41,7 @@ type DaemonClient interface {
 	Restart(name string) error
 }
 
-// Options configures a Server. ReadOnly drops the mutating tools (Phase 62):
+// Options configures a Server. ReadOnly drops the mutating tools:
 // they are neither registered nor callable, so tools/list carries only the
 // read-only ones.
 type Options struct {

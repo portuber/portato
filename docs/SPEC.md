@@ -56,7 +56,7 @@ portato attach         -> explicit TUI client to the daemon (error if the daemon
 portato list           -> CLI: a table of every tunnel's status (stdout)
                           `--json`: one JSON document (machine-readable, Phase 20)
 portato status <name>  -> CLI: print one tuber's state (+ error text); the verdict is the exit
-                          code (the Phase 54 table below — scripts, CI, systemd ExecStartPost)
+                          code (the Phase 54 table below - scripts, CI, systemd ExecStartPost)
 portato wait <name>    -> CLI: block until the tuber is connected or --timeout (default 30s,
                           0 waits forever) elapses; reports the last-seen state under the same
                           exit codes as status (Phase 54)
@@ -155,8 +155,8 @@ strict vX.Y.Z), 1 on error; with `--json` it emits
 cobra default: 0 success, 1 error.
 
 `portato doctor --json` emits the same findings as the text lines as one
-document — `{"version","commit","built","findings":
-[{"check","status","detail"}],"failed":N}` with status `ok|info|fail` —
+document - `{"version","commit","built","findings":
+[{"check","status","detail"}],"failed":N}` with status `ok|info|fail` -
 collected by the corpus in `internal/doctor` (from where the Phase 63 MCP
 doctor tool reads them; `internal/cmd` imports `internal/mcp`, so the
 findings cannot live there). The exit code is unchanged: non-zero on any

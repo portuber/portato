@@ -250,7 +250,7 @@ func Execute() error {
 // neither the command nor the root silences errors — so every error is
 // printed exactly once: this covers RunE returns, argument validators and
 // flag parsing alike, which no per-path print could. An empty message means
-// the command already printed what the user needs (Phase 54 verdict codes:
+// the command already printed what the user needs (verdict codes:
 // the state or verdict line on stdout), so nothing is duplicated on stderr.
 func printSilencedError(cmd *cobra.Command, err error) {
 	if err == nil || cmd == nil {

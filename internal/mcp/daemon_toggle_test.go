@@ -472,8 +472,7 @@ tubers:
 }
 
 // resolveToggleSchemas resolves the three toggle tools' output schemas from a
-// tools/list answer, the way the go-sdk conformance test resolves the
-// phase-61 tools' schemas.
+// tools/list answer, the way the go-sdk conformance test resolves tool schemas.
 func resolveToggleSchemas(t *testing.T, listResp map[string]any) map[string]*jsonschema.Resolved {
 	t.Helper()
 	result, ok := listResp["result"].(map[string]any)

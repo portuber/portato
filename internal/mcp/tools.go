@@ -221,7 +221,7 @@ func readOnlyAnnotations() *toolAnnotations {
 }
 
 // toggleAnnotations marks the toggle tools: not read-only, never destructive,
-// idempotent exactly where the phase-62 contract says so (enable and disable;
+// idempotent only where repeating is a no-op (enable and disable;
 // a restart is a real state transition).
 func toggleAnnotations(idempotent bool) *toolAnnotations {
 	return &toolAnnotations{
@@ -552,10 +552,10 @@ func toggleTargets(c DaemonClient, name, tag string) ([]string, error) {
 }
 
 // toggleSettled reports the per-tuber answer. disable returns the off state
-// (the daemon's Disable is synchronous); enable and restart wait through the
-// Phase 54 poll (health.WaitSettled) until the tuber is connected, a host-key
-// decision is pending, or wait_seconds pass. A pending host key is reported
-// with its fingerprint and left to the TUI; no tool accepts a key.
+// (the daemon's Disable is synchronous); enable and restart wait through
+// health.WaitSettled until the tuber is connected, a host-key decision is
+// pending, or wait_seconds pass. A pending host key is reported with its
+// fingerprint and left to the TUI; no tool accepts a key.
 func toggleSettled(ctx context.Context, c DaemonClient, action toggleAction, name string, waitSeconds int) (toggleResult, error) {
 	if action == actionDisable {
 		st, err := health.Find(c, name)

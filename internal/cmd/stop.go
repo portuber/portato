@@ -41,8 +41,8 @@ var (
 	stopPidAlive = daemon.PidAlive
 	// stopProcessIsPortato guards wedged recovery against PID reuse: only
 	// signal a PID that is actually a portato process. The helper itself
-	// lives in internal/doctor (Phase 54); the doctor corpus and stop share
-	// it through the same definition.
+	// lives in internal/doctor; the doctor corpus and stop share it through
+	// the same definition.
 	stopProcessIsPortato = doctor.ProcessIsPortato
 )
 

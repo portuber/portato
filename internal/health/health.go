@@ -101,7 +101,7 @@ func WaitFor(ctx context.Context, l Lister, name string, timeout time.Duration) 
 
 // WaitSettled is WaitFor with one more early exit: a tuber blocked on an
 // unknown SSH host key (PendingHost set) settles too, because the dial keeps
-// failing until the user decides in the TUI. The Phase 62 MCP toggle tools
+// failing until the user decides in the TUI. The MCP toggle tools
 // use it so enable_tuber can answer "pending host key" with the fingerprint
 // instead of spending its whole wait budget on a decision only the human can
 // make. A passphrase or password prompt (state Connecting while blocked)
