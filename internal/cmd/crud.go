@@ -124,18 +124,11 @@ func crudConfigPath() string {
 
 // parsePassAuth maps --password-auth to the tri-state *bool ("" = inherit).
 func parsePassAuth(s string) (*bool, error) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "", "inherit":
-		return nil, nil
-	case "on", "true":
-		v := true
-		return &v, nil
-	case "off", "false":
-		v := false
-		return &v, nil
-	default:
+	v, err := config.ParsePassAuth(s)
+	if err != nil {
 		return nil, fmt.Errorf("invalid --password-auth %q (want on, off or inherit)", s)
 	}
+	return v, nil
 }
 
 // crudTuberFromFlags builds the tuber for `add` from the flag set.
@@ -162,52 +155,64 @@ func crudTuberFromFlags(name string) (config.Tuber, error) {
 	return t, nil
 }
 
-// applySetFlags overlays only the flags explicitly passed onto t — the CLI
+// applySetFlags overlays only the flags explicitly passed onto t - the CLI
 // mirror of the Phase 52 editor overlay: untouched fields survive by
-// construction.
+// construction. The merge itself is the shared config.TuberPatch.
 func applySetFlags(cmd *cobra.Command, t *config.Tuber) error {
+	p, err := setPatchFromFlags(cmd)
+	if err != nil {
+		return err
+	}
+	p.Apply(t)
+	// socks5-pass stays CLI-only: the shared patch deliberately has no
+	// secret field, because no other caller may write one.
+	if cmd.Flags().Changed("socks5-pass") {
+		t.Socks5Password = crudSocks5Pass
+	}
+	return nil
+}
+
+// setPatchFromFlags builds the field patch from the flags the command
+// actually parsed: only the changed ones land in the patch.
+func setPatchFromFlags(cmd *cobra.Command) (config.TuberPatch, error) {
 	fs := cmd.Flags()
+	var p config.TuberPatch
 	if fs.Changed("ssh") {
-		t.SSH = crudSSH
+		p.SSH = &crudSSH
 	}
 	if fs.Changed("local") {
-		t.Local = crudLocal
+		p.Local = &crudLocal
 	}
 	if fs.Changed("remote") {
-		t.Remote = crudRemote
+		p.Remote = &crudRemote
 	}
 	if fs.Changed("identity") {
-		t.Identity = crudIdentity
+		p.Identity = &crudIdentity
 	}
 	if fs.Changed("jump") {
-		t.Jump = crudJump
+		p.Jump = &crudJump
 	}
 	if fs.Changed("type") {
-		t.Type = crudType
+		p.Type = &crudType
 	}
 	if fs.Changed("tags") {
-		t.Tags = nil
-		if crudTags != "" {
-			t.Tags = splitComma(crudTags)
-		}
+		tags := splitComma(crudTags)
+		p.Tags = &tags
 	}
 	if fs.Changed("enabled") {
-		t.Enabled = crudEnabled
+		p.Enabled = &crudEnabled
 	}
 	if fs.Changed("password-auth") {
 		pa, err := parsePassAuth(crudPassAuth)
 		if err != nil {
-			return err
+			return p, err
 		}
-		t.PasswordAuth = pa
+		p.PasswordAuth = config.PassAuthPatch{Set: true, Value: pa}
 	}
 	if fs.Changed("socks5-user") {
-		t.Socks5User = crudSocks5User
+		p.Socks5User = &crudSocks5User
 	}
-	if fs.Changed("socks5-pass") {
-		t.Socks5Password = crudSocks5Pass
-	}
-	return nil
+	return p, nil
 }
 
 func crudValidateTuber(t config.Tuber, dynamicOptionalRemote bool) error {
