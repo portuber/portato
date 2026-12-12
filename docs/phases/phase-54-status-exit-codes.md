@@ -1,7 +1,7 @@
 ---
 phase: 54
 title: "status / wait + machine-readable exit codes"
-status: todo
+status: in-progress
 depends_on: []
 ---
 
