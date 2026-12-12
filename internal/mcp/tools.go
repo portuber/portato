@@ -511,7 +511,7 @@ func (s *Server) runToggle(ctx context.Context, raw json.RawMessage, action togg
 
 	results := make([]toggleResult, 0, len(names))
 	for _, n := range names {
-		if err := toggleCall(c, action, n); err != nil {
+		if err := s.lockedToggle(c, action, n); err != nil {
 			return toolError(err.Error())
 		}
 		entry, err := toggleSettled(ctx, c, action, n, waitSeconds)
@@ -521,6 +521,16 @@ func (s *Server) runToggle(ctx context.Context, raw json.RawMessage, action togg
 		results = append(results, entry)
 	}
 	return toolJSON(toggleOutput{Tubers: results})
+}
+
+// lockedToggle performs one toggle POST under the mutation lock, so it
+// cannot interleave with an update's read-merge-write in another
+// tools/call goroutine. The settle wait that follows stays outside: a
+// slow batch must not hold up every other mutating tool.
+func (s *Server) lockedToggle(c DaemonClient, action toggleAction, name string) error {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	return toggleCall(c, action, name)
 }
 
 // toggleCall performs the daemon call for one tuber. The daemon owns the

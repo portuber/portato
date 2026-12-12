@@ -1,12 +1,15 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/portuber/portato/internal/config"
 	"github.com/portuber/portato/internal/doctor"
@@ -194,6 +197,46 @@ func TestMCPUpdateTuberMergedTuber(t *testing.T) {
 	}
 	if len(got.Tags) != 1 || got.Tags[0] != "cache" {
 		t.Errorf("tags = %v, want the replacement list", got.Tags)
+	}
+}
+
+// TestMCPUpdateTuberConcurrent is the mutation-lock check: tools/call
+// requests run in separate goroutines, so two updates of one tuber can
+// arrive in parallel, and both must survive. The fake's config read
+// stalls long enough that, without the lock, both callers would read the
+// same base before either writes - the later PUT would then drop the
+// earlier call's field.
+func TestMCPUpdateTuberConcurrent(t *testing.T) {
+	f := &fakeDaemon{
+		config:      fakeCrudConfig(),
+		statuses:    fakeCrudStatuses(),
+		configDelay: 100 * time.Millisecond,
+	}
+	s := New(Options{Version: "test-ver", Dial: crudDial(f)})
+
+	calls := []string{
+		`{"name":"db","jump":"hop"}`,
+		`{"name":"db","socks5_user":"bob"}`,
+	}
+	var wg sync.WaitGroup
+	for _, args := range calls {
+		wg.Add(1)
+		go func(args string) {
+			defer wg.Done()
+			res := s.toolUpdateTuber(context.Background(), json.RawMessage(args))
+			if res.IsError {
+				t.Errorf("parallel update %s failed: %v", args, res.Content)
+			}
+		}(args)
+	}
+	wg.Wait()
+
+	if len(f.updated) != 2 {
+		t.Fatalf("UpdateTuber calls = %d, want 2", len(f.updated))
+	}
+	final := f.updated[len(f.updated)-1].tuber
+	if final.Jump != "hop" || final.Socks5User != "bob" {
+		t.Fatalf("the later PUT lost the earlier call's field: jump=%q socks5_user=%q", final.Jump, final.Socks5User)
 	}
 }
 

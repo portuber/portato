@@ -218,6 +218,14 @@ of dialing the daemon, so a broken daemon is a finding, not a tool error.
   is a sanitized view (name, type, ssh, local, remote, identity, jump, tags,
   enabled, password_auth, socks5_user, state, error). There is no `type`
   argument and no rename: `portato set` has neither.
+- **Concurrency:** each `tools/call` is answered in its own goroutine, so a
+  client may run tools in parallel. Inside one server the mutating tools are
+  serialized by one lock - the add known-check plus POST, update's
+  read-merge-write, each toggle POST - so parallel calls cannot lose each
+  other's fields. Against other processes (the CLI, the TUI, another
+  `portato mcp`) update's window is the same one `portato set` and the TUI
+  editor have: last writer wins, and the daemon serializes each individual
+  write.
 - **No tool takes or returns a secret.** There is no `socks5_password`, SSH
   password or passphrase argument; the input schemas carry
   `additionalProperties: false`, so passing one is an unknown-argument error.

@@ -32,11 +32,12 @@ type fakeDaemon struct {
 	onToggle  func(name string)
 	toggleErr error
 
-	config    *config.Config
-	configErr error
-	added     []config.Tuber
-	updated   []updatedCall
-	crudErr   error
+	config      *config.Config
+	configErr   error
+	configDelay time.Duration
+	added       []config.Tuber
+	updated     []updatedCall
+	crudErr     error
 }
 
 // updatedCall records one UpdateTuber call: the name asked for and the
@@ -91,6 +92,9 @@ func (f *fakeDaemon) Config() (*config.Config, error) {
 	if f.configErr != nil {
 		return nil, f.configErr
 	}
+	if f.configDelay > 0 {
+		time.Sleep(f.configDelay)
+	}
 	return f.config, nil
 }
 
@@ -107,6 +111,16 @@ func (f *fakeDaemon) AddTuber(t config.Tuber) error {
 
 func (f *fakeDaemon) UpdateTuber(name string, t config.Tuber) error {
 	f.updated = append(f.updated, updatedCall{name: name, tuber: t})
+	// The daemon's PUT is the write a later GET /config reads back, so
+	// the fake keeps its config in step for the next read-merge-write.
+	if f.config != nil {
+		for i := range f.config.Tubers {
+			if f.config.Tubers[i].Name == name {
+				f.config.Tubers[i] = t
+				break
+			}
+		}
+	}
 	return f.crudErr
 }
 

@@ -180,6 +180,11 @@ func (s *Server) toolAddTuber(_ context.Context, raw json.RawMessage) callToolRe
 	if err != nil {
 		return toolError(err.Error())
 	}
+	// The known-check and the POST share the mutation lock: two parallel
+	// adds of one name cannot both pass the check, and no update's
+	// read-merge-write interleaves between them.
+	s.mut.Lock()
+	defer s.mut.Unlock()
 	known, err := tuberKnown(c, t.Name)
 	if err != nil {
 		return toolError(err.Error())
@@ -215,6 +220,13 @@ func (s *Server) toolUpdateTuber(_ context.Context, raw json.RawMessage) callToo
 	if err != nil {
 		return toolError(err.Error())
 	}
+	// The read-merge-write runs under the mutation lock: without it two
+	// parallel updates read the same base config and the second PUT
+	// silently drops the first's fields. The window against other
+	// processes (CLI, TUI, another server) stays - it is the same one
+	// `portato set` and the TUI editor have.
+	s.mut.Lock()
+	defer s.mut.Unlock()
 	cfg, err := c.Config()
 	if err != nil {
 		return toolError(fmt.Sprintf("read config: %v", err))

@@ -70,6 +70,14 @@ type Server struct {
 
 	writeMu sync.Mutex
 
+	// mut serializes the mutating tools' write windows (add's
+	// known-check plus POST, update's read-merge-write, each toggle
+	// POST): tools/call goroutines run in parallel, and interleaving
+	// those windows loses the earlier write's fields. Waits and
+	// read-only GETs stay outside, so one slow settle never blocks
+	// the rest.
+	mut sync.Mutex
+
 	mu                sync.Mutex
 	inflight          map[string]context.CancelFunc
 	negotiatedVersion string
