@@ -135,6 +135,36 @@ func TestMCPAddTuberValidation(t *testing.T) {
 	}
 }
 
+// TestMCPNullArguments pins the null contract: an explicit JSON null in an
+// optional argument is an error, never a silent zero value - enabled:null
+// would disable the tuber, tags:null would clear them. The string, enum
+// and seconds decoders already rejected null; the boolean and array ones
+// now match them.
+func TestMCPNullArguments(t *testing.T) {
+	f := &fakeDaemon{config: fakeCrudConfig(), statuses: fakeCrudStatuses()}
+	cases := []struct {
+		tool string
+		args string
+		want string
+	}{
+		{"add_tuber", `{"name":"db","ssh":"u@h","local":"15432","enabled":null}`, `argument "enabled" must be a boolean`},
+		{"add_tuber", `{"name":"db","ssh":"u@h","local":"15432","tags":null}`, `argument "tags" must be an array of strings`},
+		{"update_tuber", `{"name":"db","enabled":null}`, `argument "enabled" must be a boolean`},
+		{"update_tuber", `{"name":"db","tags":null}`, `argument "tags" must be an array of strings`},
+		{"update_tuber", `{"name":"db","jump":null}`, `argument "jump" must be a non-empty string`},
+		{"update_tuber", `{"name":"db","password_auth":null}`, `argument "password_auth" must be a non-empty string`},
+	}
+	for _, tc := range cases {
+		text := toolErrorText(t, callToggleTool(t, crudDial(f), tc.tool, tc.args))
+		if !strings.Contains(text, tc.want) {
+			t.Errorf("%s %s: error %q, want it to contain %q", tc.tool, tc.args, text, tc.want)
+		}
+	}
+	if len(f.updated) != 0 {
+		t.Fatalf("rejected null arguments must not reach the daemon: %d updates", len(f.updated))
+	}
+}
+
 func TestMCPNoSecretsArguments(t *testing.T) {
 	for _, tool := range []string{"add_tuber", "update_tuber"} {
 		args := `{"name":"db","ssh":"u@h","local":"15432","remote":"127.0.0.1:5432","socks5_password":"hunter2"}`

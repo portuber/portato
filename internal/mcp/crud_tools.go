@@ -519,14 +519,19 @@ func decodeOptionalEnum(args map[string]json.RawMessage, field, def string, allo
 }
 
 // decodeOptionalBool decodes an optional boolean argument, reporting
-// whether it was present.
+// whether it was present. An explicit null is an error: Unmarshal would
+// silently leave the zero value and read as a disable.
 func decodeOptionalBool(args map[string]json.RawMessage, field string) (bool, bool, error) {
 	raw, ok := args[field]
 	if !ok {
 		return false, false, nil
 	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return false, true, fmt.Errorf("argument %q must be a boolean", field)
+	}
 	var v bool
-	if err := json.Unmarshal(bytes.TrimSpace(raw), &v); err != nil {
+	if err := json.Unmarshal(trimmed, &v); err != nil {
 		return false, true, fmt.Errorf("argument %q must be a boolean", field)
 	}
 	return v, true, nil
@@ -534,14 +539,19 @@ func decodeOptionalBool(args map[string]json.RawMessage, field string) (bool, bo
 
 // decodeOptionalStringArray decodes an optional array-of-strings argument
 // (the tags), reporting whether it was present. Empty tags are rejected -
-// each one is a filter token.
+// each one is a filter token - and so is an explicit null, which would
+// otherwise decode as an empty list and clear them.
 func decodeOptionalStringArray(args map[string]json.RawMessage, field string) ([]string, bool, error) {
 	raw, ok := args[field]
 	if !ok {
 		return nil, false, nil
 	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, true, fmt.Errorf("argument %q must be an array of strings", field)
+	}
 	var vals []string
-	if err := json.Unmarshal(bytes.TrimSpace(raw), &vals); err != nil {
+	if err := json.Unmarshal(trimmed, &vals); err != nil {
 		return nil, true, fmt.Errorf("argument %q must be an array of strings", field)
 	}
 	for _, v := range vals {
