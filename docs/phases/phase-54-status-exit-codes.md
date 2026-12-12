@@ -76,3 +76,20 @@ go test ./internal/cmd/... -run 'TestStatus|TestWait|TestDoctorJSON' -v
 - Windows note: `wait` uses `signal.NotifyContext(os.Interrupt, syscall.SIGTERM)`
   like `mcp`; the moved platform files cross-compile for windows/linux
   (`GOOS=windows GOARCH=amd64 go build ./...` clean).
+- Review round (two independent reviewers; all gates re-run, live checks
+  repeated): `status` now maps a List failure after a successful dial to
+  the daemon-down verdict (5), mirroring `wait` - the one real defect
+  found (a script would have read "tuber error" instead of "daemon
+  gone"). `health.WaitFor` rejects a negative timeout, and its error
+  paths keep a new `WaitNone` outcome instead of a zero value that read
+  as connected (a trap for the future MCP callers). The verdict constant
+  `ExitError` was renamed `ExitStateError` (it collided with the
+  `exitError` type by case alone). `TestDoctorUpdateLine` drives the
+  corpus with deterministic seams (no host `ps`/PATH/socket probes). The
+  interrupt-before-first-answer exit (1) is documented in the wait help
+  and SPEC, as is "no document on error" for `update check --json`. New
+  code comments follow the maintainer's plain-ASCII rule (no em dashes,
+  no phase numbers in comments; verbatim moved text is untouched).
+  Consciously skipped: panicking on `exitErr(0)` (the degradation is
+  safe and tested) and the deliberate `fileExists` duplication between
+  cmd and doctor.

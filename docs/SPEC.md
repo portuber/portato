@@ -142,8 +142,10 @@ contract, additive, and changes only additively (a MINOR at most).
 loop) until the tuber is connected, the timeout elapses or the process is
 interrupted; a timeout reports the last-seen state under the same table,
 so "still connecting" and "error" stay distinguishable in a script.
-`--timeout 0` waits forever. The poll lives in `internal/health` (over a
-List-only interface) so the Phase 62 MCP tools reuse it.
+`--timeout 0` waits forever. An interrupt before the daemon has answered
+once exits 1 (no state seen yet); after that, the last-seen state's code.
+The poll lives in `internal/health` (over a List-only interface) so the
+Phase 62 MCP tools reuse it.
 
 `portato update check` uses a separate class: 0 up to date, 10 update
 available, 11 not comparable (a dev build, or a latest tag that is not a
@@ -872,8 +874,10 @@ applies anything on its own.
   prints current/latest/verdict + release URL, or one `--json` document
   (`{"current","latest","verdict","url"}`). Exit codes (Phase 54, a
   separate class from the tunnel table in §3): 0 up to date, 10 update
-  available, 11 not comparable, 1 on error. A comparable check feeds the
-  cache; a dev build reports "not comparable" without poisoning it.
+  available, 11 not comparable, 1 on error - and on error (1) no document
+  is emitted: the message goes to stderr, stdout stays empty. A comparable
+  check feeds the cache; a dev build reports "not comparable" without
+  poisoning it.
 - **`portato update apply`** (Phase 50) downloads the platform archive,
   verifies the SHA-256 against `checksums.txt` (both fetched into a temp
   dir; a mismatch — or an unlisted file — aborts with the installed
