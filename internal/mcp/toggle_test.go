@@ -260,6 +260,33 @@ func TestMCPToggleTag(t *testing.T) {
 	}
 }
 
+// TestMCPToggleBatchStopsOnCancel is the cancellation contract: after
+// notifications/cancelled (or the server shutting down), a tag batch stops
+// issuing its daemon calls - the answer is already undeliverable, so the
+// remaining toggles must not fire either.
+func TestMCPToggleBatchStopsOnCancel(t *testing.T) {
+	f := &fakeDaemon{statuses: []forward.Status{
+		fakeStatus("db-prod", forward.Off, "prod"),
+		fakeStatus("db-stage", forward.Off, "prod"),
+		fakeStatus("db-dev", forward.Off, "prod"),
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	f.onToggle = func(name string) {
+		if name == "db-prod" {
+			cancel()
+		}
+	}
+	s := New(Options{Version: "test-ver", Dial: func() (DaemonClient, error) { return f, nil }})
+
+	res := s.runToggle(ctx, json.RawMessage(`{"tag":"prod"}`), actionEnable)
+	if res.IsError {
+		t.Fatalf("canceled batch = %+v, want the partial result", res.Content)
+	}
+	if len(f.enabled) != 1 || f.enabled[0] != "db-prod" {
+		t.Fatalf("daemon Enable calls = %v, want the batch stopped after the first tuber", f.enabled)
+	}
+}
+
 func TestMCPToggleEnableTimeout(t *testing.T) {
 	// The tuber never leaves Connecting: the wait burns its 1s budget and
 	// reports the timeout with the last-seen state.

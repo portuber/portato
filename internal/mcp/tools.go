@@ -493,7 +493,8 @@ func decodeToggleArgs(raw json.RawMessage, action toggleAction) (name, tag strin
 
 // runToggle is the shared body of the three toggle tools: strict argument
 // decode, exactly one of name or tag, one daemon call per tuber, and the
-// settled state per tuber.
+// settled state per tuber. A canceled request stops the batch mid-way -
+// the answer is undeliverable, so the remaining calls must not fire.
 func (s *Server) runToggle(ctx context.Context, raw json.RawMessage, action toggleAction) callToolResult {
 	name, tag, waitSeconds, err := decodeToggleArgs(raw, action)
 	if err != nil {
@@ -511,6 +512,12 @@ func (s *Server) runToggle(ctx context.Context, raw json.RawMessage, action togg
 
 	results := make([]toggleResult, 0, len(names))
 	for _, n := range names {
+		// A canceled request (notifications/cancelled, or the server
+		// shutting down) stops the batch: the answer is already
+		// undeliverable, so no more side effects may leave either.
+		if ctx.Err() != nil {
+			break
+		}
 		if err := s.lockedToggle(c, action, n); err != nil {
 			return toolError(err.Error())
 		}
