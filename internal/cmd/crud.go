@@ -192,9 +192,6 @@ func setPatchFromFlags(cmd *cobra.Command) (config.TuberPatch, error) {
 	if fs.Changed("jump") {
 		p.Jump = &crudJump
 	}
-	if fs.Changed("type") {
-		p.Type = &crudType
-	}
 	if fs.Changed("tags") {
 		tags := splitComma(crudTags)
 		p.Tags = &tags

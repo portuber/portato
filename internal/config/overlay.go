@@ -13,7 +13,6 @@ import (
 // it.
 type TuberPatch struct {
 	SSH      *string
-	Type     *string
 	Local    *string
 	Remote   *string
 	Identity *string
@@ -44,9 +43,6 @@ type PassAuthPatch struct {
 func (p TuberPatch) Apply(t *Tuber) {
 	if p.SSH != nil {
 		t.SSH = *p.SSH
-	}
-	if p.Type != nil {
-		t.Type = *p.Type
 	}
 	if p.Local != nil {
 		t.Local = *p.Local
