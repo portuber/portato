@@ -39,6 +39,7 @@ internal/
   service/            autostart: launchd/systemd (phase 6)
   log/                slog setup + rotating writer (phase 13)
   sshtest/            in-process SSH server test fixture (phase 16 E2E)
+  mcp/                stdio MCP server, read-only tools (phase 61)
 ```
 
 ## Build & verify
