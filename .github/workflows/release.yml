@@ -6,7 +6,10 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  # Nothing workflow-wide: every job declares only the scopes it needs, so a
+  # compromised step in one job cannot spend another job's grant (the zizmor
+  # / CodeFactor excessive-permissions rule).
+  {}
 
 jobs:
   release:
@@ -16,6 +19,11 @@ jobs:
     # goreleaser publish binaries under this project's name and channel.
     if: github.repository == 'portuber/portato'
     runs-on: ubuntu-latest
+    permissions:
+      # Publish the GitHub Release and its assets; the checkout's read scope
+      # is included in write. The Homebrew tap is a cross-repo push and uses
+      # the HOMEBREW_TAP_GITHUB_TOKEN PAT, not this token.
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
