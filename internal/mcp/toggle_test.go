@@ -398,9 +398,12 @@ func TestMCPToggleAnnotations(t *testing.T) {
 	}{
 		{"list_tubers", true, false, true},
 		{"get_tuber_logs", true, false, true},
+		{"doctor", true, false, true},
 		{"enable_tuber", false, false, true},
 		{"disable_tuber", false, false, true},
 		{"restart_tuber", false, false, false},
+		{"add_tuber", false, false, false},
+		{"update_tuber", false, false, true},
 	}
 	for _, w := range want {
 		ann := annotationsOf(t, res[0], w.tool)
@@ -427,8 +430,8 @@ func TestMCPReadonly(t *testing.T) {
 		t.Fatalf("got %d responses, want 1", len(res))
 	}
 	names := toolNames(t, res[0])
-	if len(names) != 5 {
-		t.Fatalf("default tools/list = %v, want all 5 tools", names)
+	if len(names) != 8 {
+		t.Fatalf("default tools/list = %v, want all 8 tools", names)
 	}
 
 	res = runSessionOpts(t, Options{Dial: dial, ReadOnly: true},
@@ -436,6 +439,8 @@ func TestMCPReadonly(t *testing.T) {
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"enable_tuber","arguments":{"name":"db"}}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"disable_tuber","arguments":{"name":"db"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"restart_tuber","arguments":{"name":"db"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"add_tuber","arguments":{"name":"db","ssh":"u@h","local":"15432","remote":"127.0.0.1:5432"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_tuber","arguments":{"name":"db","local":"15433"}}}`,
 	)
 	byID := make(map[float64]map[string]any, len(res))
 	for _, r := range res {
@@ -452,11 +457,15 @@ func TestMCPReadonly(t *testing.T) {
 	}
 	names = toolNames(t, list)
 	slices.Sort(names)
-	if len(names) != 2 || names[0] != "get_tuber_logs" || names[1] != "list_tubers" {
-		t.Fatalf("readonly tools/list = %v, want only the two read-only tools", names)
+	if len(names) != 3 || names[0] != "doctor" || names[1] != "get_tuber_logs" || names[2] != "list_tubers" {
+		t.Fatalf("readonly tools/list = %v, want only the three read-only tools", names)
 	}
 
-	for id, tool := range map[float64]string{2: "enable_tuber", 3: "disable_tuber", 4: "restart_tuber"} {
+	mutating := map[float64]string{
+		2: "enable_tuber", 3: "disable_tuber", 4: "restart_tuber",
+		5: "add_tuber", 6: "update_tuber",
+	}
+	for id, tool := range mutating {
 		resp, ok := byID[id]
 		if !ok {
 			t.Fatalf("no answer for the %s call: %v", tool, res)

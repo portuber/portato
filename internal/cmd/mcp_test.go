@@ -99,8 +99,8 @@ func TestMCPNoDaemon(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"disable_tuber", "enable_tuber", "get_tuber_logs", "list_tubers", "restart_tuber"}) {
-		t.Fatalf("tools = %v, want the two read-only tools plus the three toggle tools", names)
+	if !slices.Equal(names, []string{"add_tuber", "disable_tuber", "doctor", "enable_tuber", "get_tuber_logs", "list_tubers", "restart_tuber", "update_tuber"}) {
+		t.Fatalf("tools = %v, want the three read-only tools plus the five mutating tools", names)
 	}
 
 	calls := []struct {
@@ -110,6 +110,8 @@ func TestMCPNoDaemon(t *testing.T) {
 		{"list_tubers", nil},
 		{"get_tuber_logs", map[string]any{"name": "db"}},
 		{"enable_tuber", map[string]any{"name": "db"}},
+		{"add_tuber", map[string]any{"name": "db", "ssh": "u@h", "local": "15432", "remote": "127.0.0.1:5432"}},
+		{"update_tuber", map[string]any{"name": "db", "local": "15433"}},
 	}
 	for _, call := range calls {
 		res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: call.name, Arguments: call.args})
@@ -160,15 +162,20 @@ func TestMCPReadonlyFlag(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"get_tuber_logs", "list_tubers"}) {
+	if !slices.Equal(names, []string{"doctor", "get_tuber_logs", "list_tubers"}) {
 		t.Fatalf("tools = %v, want only the read-only tools under --readonly", names)
 	}
 
 	// A call to a mutating tool is rejected with the unknown-tool protocol
-	// error: the tool is not registered under --readonly.
-	_, err = sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: "enable_tuber", Arguments: map[string]any{"name": "db"}})
+	// error: the tool is not registered under --readonly. doctor is
+	// read-only, so it stays listed.
+	res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: "doctor"})
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool(doctor) = %v, %v; want a normal answer without a daemon (a down daemon is a finding)", res, err)
+	}
+	_, err = sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: "update_tuber", Arguments: map[string]any{"name": "db", "local": "1"}})
 	if err == nil || !strings.Contains(err.Error(), "unknown tool") {
-		t.Fatalf("CallTool(enable_tuber) err = %v, want the unknown-tool rejection", err)
+		t.Fatalf("CallTool(update_tuber) err = %v, want the unknown-tool rejection", err)
 	}
 
 	if err := sess.Close(); err != nil {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/portuber/portato/internal/config"
 	"github.com/portuber/portato/internal/forward"
 	routelog "github.com/portuber/portato/internal/log"
 )
@@ -30,6 +31,19 @@ type fakeDaemon struct {
 	restarted []string
 	onToggle  func(name string)
 	toggleErr error
+
+	config    *config.Config
+	configErr error
+	added     []config.Tuber
+	updated   []updatedCall
+	crudErr   error
+}
+
+// updatedCall records one UpdateTuber call: the name asked for and the
+// full tuber sent (the merged result of the read-modify-persist).
+type updatedCall struct {
+	name  string
+	tuber config.Tuber
 }
 
 func (f *fakeDaemon) List() ([]forward.Status, error) {
@@ -71,6 +85,29 @@ func (f *fakeDaemon) Restart(name string) error {
 		f.onToggle(name)
 	}
 	return f.toggleErr
+}
+
+func (f *fakeDaemon) Config() (*config.Config, error) {
+	if f.configErr != nil {
+		return nil, f.configErr
+	}
+	return f.config, nil
+}
+
+func (f *fakeDaemon) AddTuber(t config.Tuber) error {
+	f.added = append(f.added, t)
+	// The daemon's reload creates the tuber in the engine: a disabled one
+	// shows up as off, which the tool result reports as its state.
+	f.statuses = append(f.statuses, forward.Status{
+		Name: t.Name, Type: t.Type, Local: t.Local, Remote: t.Remote,
+		State: forward.Off, Tags: t.Tags,
+	})
+	return f.crudErr
+}
+
+func (f *fakeDaemon) UpdateTuber(name string, t config.Tuber) error {
+	f.updated = append(f.updated, updatedCall{name: name, tuber: t})
+	return f.crudErr
 }
 
 func runSession(t *testing.T, dial func() (DaemonClient, error), lines ...string) []map[string]any {

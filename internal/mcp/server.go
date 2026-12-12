@@ -9,6 +9,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/portuber/portato/internal/config"
 	"github.com/portuber/portato/internal/forward"
 	routelog "github.com/portuber/portato/internal/log"
 )
@@ -32,30 +33,36 @@ var supportedVersions = map[string]bool{
 
 // DaemonClient is the daemon surface the MCP tools use. It is satisfied by
 // internal/client.Client and by test fakes; the mutating calls are the same
-// ones the CLI enable/disable/restart commands make.
+// ones the CLI enable/disable/restart and add/set commands make.
 type DaemonClient interface {
 	List() ([]forward.Status, error)
 	Logs(name string) ([]routelog.Entry, error)
 	Enable(name string) error
 	Disable(name string) error
 	Restart(name string) error
+	Config() (*config.Config, error)
+	AddTuber(t config.Tuber) error
+	UpdateTuber(name string, t config.Tuber) error
 }
 
 // Options configures a Server. ReadOnly drops the mutating tools:
 // they are neither registered nor callable, so tools/list carries only the
-// read-only ones.
+// read-only ones. ConfigPath feeds the doctor tool; empty means the XDG
+// default.
 type Options struct {
-	In       io.Reader
-	Out      io.Writer
-	Version  string
-	Dial     func() (DaemonClient, error)
-	ReadOnly bool
+	In         io.Reader
+	Out        io.Writer
+	Version    string
+	ConfigPath string
+	Dial       func() (DaemonClient, error)
+	ReadOnly   bool
 }
 
 type Server struct {
 	in          io.Reader
 	out         io.Writer
 	version     string
+	configPath  string
 	dial        func() (DaemonClient, error)
 	readonly    bool
 	tools       []toolDef
@@ -119,6 +126,7 @@ func New(opts Options) *Server {
 		in:                opts.In,
 		out:               opts.Out,
 		version:           opts.Version,
+		configPath:        opts.ConfigPath,
 		dial:              opts.Dial,
 		readonly:          opts.ReadOnly,
 		toolsByName:       make(map[string]toolDef),

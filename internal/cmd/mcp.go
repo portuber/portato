@@ -22,7 +22,7 @@ var mcpCmd = &cobra.Command{
 }
 
 func init() {
-	mcpCmd.Flags().BoolVar(&mcpReadOnly, "readonly", false, "serve only the read-only tools (no enable_tuber, disable_tuber, restart_tuber)")
+	mcpCmd.Flags().BoolVar(&mcpReadOnly, "readonly", false, "serve only the read-only tools (no enable_tuber, disable_tuber, restart_tuber, add_tuber, update_tuber)")
 }
 
 func mcpRunE(cmd *cobra.Command, _ []string) error {
@@ -30,10 +30,11 @@ func mcpRunE(cmd *cobra.Command, _ []string) error {
 	defer stop()
 
 	srv := mcp.New(mcp.Options{
-		In:       cmd.InOrStdin(),
-		Out:      cmd.OutOrStdout(),
-		Version:  version,
-		ReadOnly: mcpReadOnly,
+		In:         cmd.InOrStdin(),
+		Out:        cmd.OutOrStdout(),
+		Version:    version,
+		ConfigPath: cfgFile,
+		ReadOnly:   mcpReadOnly,
 		Dial: func() (mcp.DaemonClient, error) {
 			return dialDaemon()
 		},

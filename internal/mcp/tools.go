@@ -250,6 +250,14 @@ func (s *Server) registerTools() {
 			Annotations:  readOnlyAnnotations(),
 			Handler:      s.toolGetTuberLogs,
 		},
+		{
+			Name:         "doctor",
+			Description:  "Diagnose the local portato setup and return the findings: config validity, identity keys and ssh-agent, known_hosts, daemon reachability and socket permissions, autostart, logs, the update state. The same checks as `portato doctor --json`; no SSH connections are made. A failed check does not fail the call - read the findings.",
+			InputSchema:  compactJSON(doctorInputSchema),
+			OutputSchema: compactJSON(doctorOutputSchema),
+			Annotations:  readOnlyAnnotations(),
+			Handler:      s.toolDoctor,
+		},
 	}
 	if !s.readonly {
 		defs = append(defs,
@@ -276,6 +284,22 @@ func (s *Server) registerTools() {
 				OutputSchema: compactJSON(toggleOutputSchema),
 				Annotations:  toggleAnnotations(false),
 				Handler:      s.toolRestartTuber,
+			},
+			toolDef{
+				Name:         "add_tuber",
+				Description:  "Create a tuber in config.yaml from the arguments and apply it on the running portato daemon (created disabled unless enabled is true). Mirrors `portato add`. There is no socks5_password argument: set SOCKS5 credentials outside the MCP session.",
+				InputSchema:  compactJSON(addTuberInputSchema),
+				OutputSchema: compactJSON(tuberConfigOutputSchema),
+				Annotations:  crudAnnotations(false),
+				Handler:      s.toolAddTuber,
+			},
+			toolDef{
+				Name:         "update_tuber",
+				Description:  "Change the given fields of an existing tuber on the running portato daemon: read-modify-persist, so every untouched field carries over (socks5 credentials included, and no secret is ever returned). Mirrors `portato set`. For a remote tunnel the remote argument must be an explicit host:port - a bare port binds all interfaces.",
+				InputSchema:  compactJSON(updateTuberInputSchema),
+				OutputSchema: compactJSON(tuberConfigOutputSchema),
+				Annotations:  crudAnnotations(true),
+				Handler:      s.toolUpdateTuber,
 			},
 		)
 	}

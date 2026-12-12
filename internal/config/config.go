@@ -629,6 +629,15 @@ func (t Tuber) RemoteListenAddr() string {
 	return normalizeRemoteAddr(t.Remote)
 }
 
+// RemoteBindsWildcard reports whether a remote bind address carries no
+// explicit host (a bare port or ":port"), i.e. whether RemoteListenAddr
+// expands it to the all-interfaces wildcard. Callers that relay a
+// machine-chosen value use it to refuse the implicit wildcard bind.
+func RemoteBindsWildcard(s string) bool {
+	s = strings.TrimSpace(s)
+	return s != "" && (!strings.Contains(s, ":") || strings.HasPrefix(s, ":"))
+}
+
 // normalizeRemoteAddr expands a remote bind address. Unlike the local listen
 // address, a missing host (bare port or ":port") defaults to remoteWildcard
 // rather than loopback, so a reverse forward exposes on all interfaces by
