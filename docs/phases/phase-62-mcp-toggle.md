@@ -45,3 +45,7 @@ go test ./internal/mcp/... -run 'TestMCP(Toggle|Readonly)' -v
 - The wait is the same poll `portato wait` uses (Phase 54), called from `internal/mcp`. `internal/cmd` imports `internal/mcp`, so the import cannot go the other way: the poll has to live where both can reach it.
 - Permissions are the client's job: annotations are hints, and each client decides whether to ask the user before a call. `--readonly` is the only guarantee portato itself makes.
 - Never exposed, here and in the later stages: `accept-host`, passphrase and password entry, `forward`, the raw config, daemon and autostart lifecycle.
+
+## Implementation notes
+
+- Review round (independent review; all gates re-run): the style findings went into the follow-up chore commit - plain ASCII in the new SPEC lines, no phase numbers in the new comments, and two inherited dashes in moved-and-reworded doctor comments turned into hyphens. Two remainders stay as recorded decisions, not debt: a tag batch waits per tuber sequentially (worst case N * wait_seconds, and an IPC failure mid-batch returns a bare tool error that drops the already-collected results; the CLI's `enable --tag` also stops at the first error, but it prints progress as it goes - partial results or a bounded parallel wait is a future iteration), and the outcome enum has no "canceled" value (unreachable in practice: the server suppresses the answer when the request context is done). The doctor package having its tests in `internal/cmd` is already recorded in phase 54.
