@@ -15,23 +15,23 @@ Stage three of the MCP server (see Phase 61). The daemon side is complete: `clie
 
 ## Tasks
 
-- [ ] `add_tuber`: `name`, `type`, `ssh`, `local`, `remote` and the optional `identity`, `jump`, `tags`, `enabled`, `password_auth`, `socks5_user`; the same validation as `portato add`. The new tuber starts disabled unless `enabled` is set.
-- [ ] `update_tuber`: `name` plus any of `ssh`, `local`, `remote`, `identity`, `jump`, `tags`, `enabled`, `password_auth`, `socks5_user`, the fields `portato set` accepts. Read-modify-persist with the Phase 53 `set` overlay: untouched fields survive by construction.
-- [ ] No tool takes or returns a secret: there is no `socks5_password`, SSH password or passphrase argument, and no result carries one. A `dynamic` tunnel inherits `defaults.socks5_*`; if it needs its own, the user sets it outside the MCP session.
-- [ ] Bind guard: for `type: remote` a bare port in `remote` binds all interfaces, so the tools require an explicit address (`127.0.0.1:port` or another host) and refuse a bare port with that explanation.
-- [ ] `doctor`: returns the Phase 54 `doctor --json` findings. No probe argument: `--probe` opens an SSH connection to every configured host.
-- [ ] No `delete_tuber`. Deleting is irreversible and stays with `portato rm <name> --yes`.
-- [ ] Tests: add creates a tuber that `portato list` shows; update changes only the given fields; a tuber with a SOCKS5 password keeps it and no tool result contains it; the bind guard; doctor equals `doctor --json`.
-- [ ] README and SPEC: the tool table and the "no secrets" rule.
+- [x] `add_tuber`: `name`, `type`, `ssh`, `local`, `remote` and the optional `identity`, `jump`, `tags`, `enabled`, `password_auth`, `socks5_user`; the same validation as `portato add`. The new tuber starts disabled unless `enabled` is set.
+- [x] `update_tuber`: `name` plus any of `ssh`, `local`, `remote`, `identity`, `jump`, `tags`, `enabled`, `password_auth`, `socks5_user`, the fields `portato set` accepts. Read-modify-persist with the Phase 53 `set` overlay: untouched fields survive by construction.
+- [x] No tool takes or returns a secret: there is no `socks5_password`, SSH password or passphrase argument, and no result carries one. A `dynamic` tunnel inherits `defaults.socks5_*`; if it needs its own, the user sets it outside the MCP session.
+- [x] Bind guard: for `type: remote` a bare port in `remote` binds all interfaces, so the tools require an explicit address (`127.0.0.1:port` or another host) and refuse a bare port with that explanation.
+- [x] `doctor`: returns the Phase 54 `doctor --json` findings. No probe argument: `--probe` opens an SSH connection to every configured host.
+- [x] No `delete_tuber`. Deleting is irreversible and stays with `portato rm <name> --yes`.
+- [x] Tests: add creates a tuber that `portato list` shows; update changes only the given fields; a tuber with a SOCKS5 password keeps it and no tool result contains it; the bind guard; doctor equals `doctor --json`.
+- [x] README and SPEC: the tool table and the "no secrets" rule.
 
 ## Definition of Done
 
-- [ ] `add_tuber` creates a tuber that `portato list` shows, and comments elsewhere in `config.yaml` survive the write.
-- [ ] `update_tuber` changes only the given fields; a tuber with a SOCKS5 password keeps it, and a test asserts that no tool result ever contains it.
-- [ ] A `remote` tunnel with a bare-port `remote` is refused unless an explicit bind address is given.
-- [ ] `doctor` returns the same findings as `doctor --json`.
-- [ ] README and SPEC are updated.
-- [ ] `make fmt && make vet && make test && make lint` clean.
+- [x] `add_tuber` creates a tuber that `portato list` shows, and comments elsewhere in `config.yaml` survive the write.
+- [x] `update_tuber` changes only the given fields; a tuber with a SOCKS5 password keeps it, and a test asserts that no tool result ever contains it.
+- [x] A `remote` tunnel with a bare-port `remote` is refused unless an explicit bind address is given.
+- [x] `doctor` returns the same findings as `doctor --json`.
+- [x] README and SPEC are updated.
+- [x] `make fmt && make vet && make test && make lint` clean.
 
 ## Verification
 
