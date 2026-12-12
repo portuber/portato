@@ -50,10 +50,12 @@ if [ ! -f "$bin" ]; then
 fi
 
 # The mcpb manifest version is bare semver; goreleaser versions already come
-# without the v, this just tolerates one.
+# without the v, this just tolerates one. The file name uses the same bare
+# form so registry-server.sh (which strips the v from the tag) finds the
+# bundles on both release and snapshot builds.
 mversion=${version#v}
 
-name="portato-mcp_${version}_${os}_${arch}.mcpb"
+name="portato-mcp_${mversion}_${os}_${arch}.mcpb"
 # Resolve dist relative to the binary (dist/<target>/portato), so the hook
 # works regardless of the working directory goreleaser gives it.
 outdir="$(dirname "$(dirname "$bin")")/mcp"
