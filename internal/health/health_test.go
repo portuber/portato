@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -123,6 +124,28 @@ func TestWaitForListErrorAborts(t *testing.T) {
 	l := &scriptedLister{states: []forward.State{forward.Connecting}, err: boom}
 	if _, err := WaitFor(context.Background(), l, "db", time.Second); !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want the List error", err)
+	}
+}
+
+func TestWaitForErrorPathLeavesOutcomeNone(t *testing.T) {
+	// A caller that forgets to check err must not read a half-filled result
+	// as a success: the outcome stays WaitNone on every error path.
+	boom := errors.New("daemon went away")
+	l := &scriptedLister{err: boom}
+	res, err := WaitFor(context.Background(), l, "db", time.Second)
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the List error", err)
+	}
+	if res.Outcome != WaitNone {
+		t.Errorf("outcome = %v, want WaitNone on the error path", res.Outcome)
+	}
+}
+
+func TestWaitForNegativeTimeoutRejected(t *testing.T) {
+	l := &scriptedLister{states: []forward.State{forward.Connected}}
+	_, err := WaitFor(context.Background(), l, "db", -time.Second)
+	if err == nil || !strings.Contains(err.Error(), "negative timeout") {
+		t.Fatalf("err = %v, want a negative-timeout rejection", err)
 	}
 }
 

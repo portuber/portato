@@ -202,11 +202,21 @@ func TestDoctorUpdateLine(t *testing.T) {
 			}
 
 			out := &strings.Builder{}
+			// Deterministic seams: without them the full corpus would probe
+			// the host - a real socket resolution, a `ps` call, a PATH
+			// lookup - which adds lines (harmless for the substring asserts)
+			// and machine-dependent behaviour.
 			doctor.Run(doctor.Options{
-				ConfigPath: path,
-				Version:    version,
-				Out:        out,
-				Executable: exeFn,
+				ConfigPath:        path,
+				Version:           version,
+				Out:               out,
+				Executable:        exeFn,
+				ResolveSocket:     func() (string, error) { return "", nil },
+				DiscoveryPath:     func() (string, error) { return "", nil },
+				PidAlive:          func(int) bool { return false },
+				LogStatePaths:     func() []string { return []string{filepath.Join(t.TempDir(), "absent.log")} },
+				LookPath:          func(string) (string, error) { return "", os.ErrNotExist },
+				AutostartArtefact: func() string { return filepath.Join(t.TempDir(), "absent") },
 			})
 			s := out.String()
 			if !strings.Contains(s, tc.want) {

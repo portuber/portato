@@ -46,7 +46,9 @@ func statusRunE(cmd *cobra.Command, args []string) error {
 		if errors.As(err, &unknown) {
 			return exitErr(ExitUnknown, err)
 		}
-		return err
+		// requireDaemon passed, so a List failure means the daemon stopped
+		// answering: unreachable - the same verdict wait gives.
+		return exitErr(ExitDaemonDown, fmt.Errorf("status: %w", err))
 	}
 	printStatusLine(cmd.OutOrStdout(), st)
 	if code := stateExitCode(st.State); code != ExitConnected {
@@ -55,14 +57,14 @@ func statusRunE(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// stateExitCode maps a tuber state onto the Phase-54 verdict table shared by
+// stateExitCode maps a tuber state onto the verdict table shared by
 // status and wait. Connected is 0, i.e. a plain nil return.
 func stateExitCode(s forward.State) int {
 	switch s {
 	case forward.Connected:
 		return ExitConnected
 	case forward.Error:
-		return ExitError
+		return ExitStateError
 	case forward.Off:
 		return ExitOff
 	default: // Connecting, Reconnecting

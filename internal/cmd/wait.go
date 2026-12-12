@@ -34,8 +34,10 @@ Exit codes (the status table):
 
 On a timeout the wait reports the state it last saw and exits with that
 state's code, so "still connecting" and "error" stay distinguishable in a
-script. --timeout 0 waits forever; Ctrl-C still interrupts. The codes are
-CLI stability surface: the table is contract, documented in
+script. --timeout 0 waits forever; Ctrl-C still interrupts: interrupted
+before the daemon has answered once, the exit is 1 (no state seen yet);
+after that, the last-seen state's code. The codes are CLI stability
+surface: the table is contract, documented in
 docs/SPEC.md section 3 ("CLI exit codes").`,
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
@@ -82,7 +84,7 @@ func waitRunE(cmd *cobra.Command, args []string) error {
 	}
 	if res.Status.Name == "" {
 		// Interrupted before any poll answered; there is no state to report.
-		return exitErr(ExitError, nil)
+		return exitErr(ExitStateError, nil)
 	}
 	printStatusLine(cmd.OutOrStdout(), res.Status)
 	if code := stateExitCode(res.Status.State); code != ExitConnected {

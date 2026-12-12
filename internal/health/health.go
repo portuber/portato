@@ -1,8 +1,7 @@
 // Package health answers "is this tunnel healthy?" over the daemon's status
-// surface. It is the Phase-54 core shared by the status/wait CLI commands
-// and, from Phase 62 on, by the MCP server's tools: both drive it through
-// the Lister interface, which *client.Client and mcp.DaemonClient both
-// satisfy.
+// surface. It is the core shared by the status/wait CLI commands and, later,
+// by the MCP server's tools: both drive it through the Lister interface,
+// which *client.Client and the MCP daemon client both satisfy.
 package health
 
 import (
@@ -45,11 +44,14 @@ func Find(l Lister, name string) (forward.Status, error) {
 	return forward.Status{}, &UnknownTuber{Name: name}
 }
 
-// WaitOutcome says why a wait ended.
+// WaitOutcome says why a wait ended. It is meaningful only when WaitFor
+// returned a nil error; on the error paths the zero value (WaitNone) stays,
+// so a half-filled result never reads as a success.
 type WaitOutcome int
 
 const (
-	WaitConnected WaitOutcome = iota // the tuber reached Connected
+	WaitNone      WaitOutcome = iota // no outcome: the wait aborted with an error
+	WaitConnected                    // the tuber reached Connected
 	WaitTimeout                      // the timeout elapsed first
 	WaitCanceled                     // the context was canceled (interrupt)
 )
@@ -60,8 +62,10 @@ func (o WaitOutcome) String() string {
 		return "connected"
 	case WaitTimeout:
 		return "timeout"
-	default:
+	case WaitCanceled:
 		return "canceled"
+	default:
+		return "none"
 	}
 }
 
@@ -85,8 +89,13 @@ const (
 // Off is the transient state right after an enable, so every other state is
 // waitable. An unknown tuber aborts immediately (UnknownTuber), and a List
 // error aborts the wait (usually the daemon went away mid-wait). A timeout
-// of 0 means "wait forever"; the context is then the only way out.
+// of 0 means "wait forever"; a negative timeout is rejected - the daemon is
+// not the only caller, and none of them should have to re-validate. The
+// context is then the only way out.
 func WaitFor(ctx context.Context, l Lister, name string, timeout time.Duration) (WaitResult, error) {
+	if timeout < 0 {
+		return WaitResult{}, fmt.Errorf("negative timeout %s (0 waits forever)", timeout)
+	}
 	var last forward.Status
 	deadline := time.Time{}
 	if timeout > 0 {

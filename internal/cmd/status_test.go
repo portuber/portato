@@ -25,7 +25,7 @@ func TestStatus_ExitCodeByState(t *testing.T) {
 		code  int
 	}{
 		{forward.Connected, ExitConnected},
-		{forward.Error, ExitError},
+		{forward.Error, ExitStateError},
 		{forward.Off, ExitOff},
 		{forward.Connecting, ExitConnecting},
 		{forward.Reconnecting, ExitConnecting},
@@ -58,8 +58,8 @@ func TestStatus_ErrorTextIncluded(t *testing.T) {
 	useStub(t, s)
 	c, out, _ := captureCmd()
 	err := statusRunE(c, []string{"db"})
-	if got := ExitCode(err); got != ExitError {
-		t.Fatalf("exit code = %d, want %d", got, ExitError)
+	if got := ExitCode(err); got != ExitStateError {
+		t.Fatalf("exit code = %d, want %d", got, ExitStateError)
 	}
 	for _, want := range []string{"db: error", "dial tcp: connection refused"} {
 		if !strings.Contains(out.String(), want) {
@@ -93,6 +93,25 @@ func TestStatus_DaemonDown(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "portato daemon is not running") {
 		t.Errorf("error should carry the daemon hint, got %q", err.Error())
+	}
+}
+
+func TestStatus_DaemonDiedBetweenDialAndList(t *testing.T) {
+	// requireDaemon's healthz answers, the list call does not: the verdict
+	// must be daemon-down (5), not a generic 1 that reads as "tuber error".
+	s := newStubServer(t, sampleStatuses())
+	s.failList()
+	useStub(t, s)
+
+	c, _, _ := captureCmd()
+	err := statusRunE(c, []string{"db-stage"})
+	if got := ExitCode(err); got != ExitDaemonDown {
+		t.Fatalf("exit code = %d, want %d (the daemon stopped answering mid-command)", got, ExitDaemonDown)
+	}
+	for _, want := range []string{"status:", "engine is shutting down"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error should wrap the list failure (%q missing): %q", want, err.Error())
+		}
 	}
 }
 

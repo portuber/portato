@@ -44,7 +44,7 @@ non-zero on any failed check.`,
 // server and classifies whether SSH forwarding is permitted there.
 var doctorProbeEnabled bool
 
-// doctorJSON is set by --json (Phase 54): the findings corpus renders as one
+// doctorJSON is set by --json: the findings corpus renders as one
 // JSON document instead of the text lines.
 var doctorJSON bool
 
@@ -55,7 +55,7 @@ func init() {
 
 // Overridable seams so tests can drive the daemon/wedged check without a real
 // daemon, marker, PID or `ps` invocation. They are wired into doctor.Options;
-// the corpus itself lives in internal/doctor (reachable by the Phase 63 MCP
+// the corpus itself lives in internal/doctor (reachable by the upcoming MCP
 // doctor tool, which cannot import this package).
 var (
 	doctorResolveSocket    = daemon.ResolveSocket

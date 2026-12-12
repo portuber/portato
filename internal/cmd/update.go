@@ -293,7 +293,7 @@ var (
 	GOARCH = runtime.GOARCH
 )
 
-// updateCheckJSON is set by --json (Phase 54): the verdict renders as one
+// updateCheckJSON is set by --json: the verdict renders as one
 // JSON document instead of the text lines.
 var updateCheckJSON bool
 
@@ -307,7 +307,7 @@ func updateCheckRunE(cmd *cobra.Command, _ []string) error {
 	cur, curOK := update.ParseVersion(version)
 	latest, latestOK := update.ParseVersion(rel.Version)
 
-	// The verdict drives both outputs and the Phase-54 exit code: 0
+	// The verdict drives both outputs and the exit code: 0
 	// up-to-date, 10 update-available, 11 not-comparable. The cache is fed
 	// only by comparable verdicts, so a dev build never poisons it.
 	verdict := "up-to-date"

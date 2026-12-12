@@ -46,6 +46,9 @@ type stubServer struct {
 	reloads  int
 	// reloadFail makes POST /reload respond 500, to exercise the CLI error path.
 	reloadFail bool
+	// listFail makes GET /tubers respond 500 while /healthz keeps answering -
+	// a daemon that died (or wedged) between the dial and the list call.
+	listFail bool
 }
 
 func newStubServer(t *testing.T, statuses []forward.Status) *stubServer {
@@ -68,6 +71,13 @@ func newStubServer(t *testing.T, statuses []forward.Status) *stubServer {
 		writeStubJSON(t, w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /tubers", func(w http.ResponseWriter, _ *http.Request) {
+		s.mu.Lock()
+		fail := s.listFail
+		s.mu.Unlock()
+		if fail {
+			writeStubErr(s.t, w, http.StatusInternalServerError, "engine is shutting down")
+			return
+		}
 		writeStubJSON(t, w, statuses)
 	})
 	mux.HandleFunc("POST /tubers/{name}/enable", func(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +129,14 @@ func (s *stubServer) record(w http.ResponseWriter, r *http.Request, op string, k
 }
 
 func (s *stubServer) client() *client.Client { return client.New(s.socket) }
+
+// failList flips the listFail mode: /healthz keeps answering, /tubers starts
+// returning 500. Exercises the "daemon died after the dial" race.
+func (s *stubServer) failList() {
+	s.mu.Lock()
+	s.listFail = true
+	s.mu.Unlock()
+}
 
 func writeStubJSON(t *testing.T, w http.ResponseWriter, v any) {
 	t.Helper()

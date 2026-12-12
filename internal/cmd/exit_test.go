@@ -31,7 +31,7 @@ func TestExitCodeVerdicts(t *testing.T) {
 }
 
 func TestExitErrorMessage(t *testing.T) {
-	if got := exitErr(ExitError, nil).Error(); got != "" {
+	if got := exitErr(ExitStateError, nil).Error(); got != "" {
 		t.Errorf("messageless verdict Error() = %q, want empty", got)
 	}
 	if got := exitErr(ExitDaemonDown, errDaemonDown).Error(); got != errDaemonDown.Error() {
@@ -41,7 +41,7 @@ func TestExitErrorMessage(t *testing.T) {
 
 func TestExitErrorUnwrap(t *testing.T) {
 	inner := errors.New("inner")
-	if !errors.Is(exitErr(ExitError, inner), inner) {
+	if !errors.Is(exitErr(ExitStateError, inner), inner) {
 		t.Error("exitError must unwrap to its wrapped error")
 	}
 	if ee, ok := exitErr(ExitOff, nil).(*exitError); !ok || ee.Unwrap() != nil {
@@ -55,7 +55,7 @@ func TestStateExitCodeTable(t *testing.T) {
 		want  int
 	}{
 		{forward.Connected, ExitConnected},
-		{forward.Error, ExitError},
+		{forward.Error, ExitStateError},
 		{forward.Off, ExitOff},
 		{forward.Connecting, ExitConnecting},
 		{forward.Reconnecting, ExitConnecting},

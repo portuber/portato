@@ -4,16 +4,17 @@ import (
 	"errors"
 )
 
-// Phase-54 CLI exit codes: the documented contract for scripts, CI and
-// systemd units (the table lives in the status/wait help text and SPEC 3).
-// Two disjoint classes — tunnel verdicts (status / wait) and update
-// verdicts (update check) — so a caller can branch on a code without
+// CLI exit codes: the documented contract for scripts, CI and systemd
+// units (the table lives in the status/wait help text and SPEC 3).
+// Two disjoint classes - tunnel verdicts (status / wait) and update
+// verdicts (update check) - so a caller can branch on a code without
 // ambiguity. Every other command keeps the cobra default: 0 success,
 // 1 error.
 const (
-	// Tunnel verdicts: portato status / portato wait.
+	// Tunnel verdicts: portato status / portato wait. The names mirror the
+	// forward states they report.
 	ExitConnected  = 0 // connected
-	ExitError      = 1 // error (also the generic failure code)
+	ExitStateError = 1 // error (also the generic failure code)
 	ExitOff        = 2 // off
 	ExitConnecting = 3 // connecting or reconnecting
 	ExitUnknown    = 4 // the daemon does not know this tuber
@@ -51,8 +52,8 @@ func exitErr(code int, err error) error {
 	return &exitError{code: code, err: err}
 }
 
-// ExitCode maps an Execute error to the process exit code: a Phase-54
-// verdict code for exitError, 1 for anything else. main.go is the only
+// ExitCode maps an Execute error to the process exit code: a verdict
+// code for exitError, 1 for anything else. main.go is the only
 // caller; nil never reaches it.
 func ExitCode(err error) int {
 	var ee *exitError

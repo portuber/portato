@@ -57,8 +57,8 @@ func TestWait_TimeoutOnErrorState(t *testing.T) {
 
 	c, out, _ := captureCmd()
 	err := waitRunE(c, []string{"db"})
-	if got := ExitCode(err); got != ExitError {
-		t.Fatalf("exit code = %d, want %d (an errored tuber is distinguishable from a connecting one)", got, ExitError)
+	if got := ExitCode(err); got != ExitStateError {
+		t.Fatalf("exit code = %d, want %d (an errored tuber is distinguishable from a connecting one)", got, ExitStateError)
 	}
 	if !strings.Contains(out.String(), "db: error dial tcp: refused") {
 		t.Errorf("output should carry the error text\ngot:\n%s", out.String())
@@ -91,6 +91,23 @@ func TestWait_DaemonDown(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "portato daemon is not running") {
 		t.Errorf("error should carry the daemon hint, got %q", err.Error())
+	}
+}
+
+func TestWait_DaemonDiedMidWait(t *testing.T) {
+	// The healthz probe passes, the first list call fails: the wait aborts
+	// with the daemon-down verdict, mirroring status.
+	s := newStubServer(t, sampleStatuses())
+	s.failList()
+	useStub(t, s)
+
+	c, _, _ := captureCmd()
+	err := waitRunE(c, []string{"db-stage"})
+	if got := ExitCode(err); got != ExitDaemonDown {
+		t.Fatalf("exit code = %d, want %d (the daemon stopped answering mid-wait)", got, ExitDaemonDown)
+	}
+	if !strings.Contains(err.Error(), "wait:") {
+		t.Errorf("error should wrap the list failure: %q", err.Error())
 	}
 }
 

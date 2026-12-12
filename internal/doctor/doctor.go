@@ -2,9 +2,9 @@
 // identity keys and ssh-agent, known_hosts, daemon reachability and IPC
 // socket permissions, autostart, logs, the update-check state, and (opt-in)
 // the server-side forwarding probe. It collects structured Findings so the
-// CLI can render text (the classic `portato doctor`) or JSON (Phase 54
-// `doctor --json`), and so the Phase 63 MCP doctor tool can return the same
-// findings — which is why the corpus lives outside internal/cmd: cmd imports
+// CLI can render text (the classic `portato doctor`) or JSON
+// (`doctor --json`), and so the upcoming MCP doctor tool can return the same
+// findings - which is why the corpus lives outside internal/cmd: cmd imports
 // the MCP server package, so the MCP server can never import cmd.
 package doctor
 
@@ -58,8 +58,8 @@ func (s Status) Glyph() string {
 	}
 }
 
-// Finding is one check result. The JSON tags shape `doctor --json` (Phase 54)
-// and the Phase 63 MCP doctor tool.
+// Finding is one check result. The JSON tags shape `doctor --json` and the
+// upcoming MCP doctor tool.
 type Finding struct {
 	Check  string `json:"check"`
 	Status Status `json:"status"`
