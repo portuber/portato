@@ -1,0 +1,40 @@
+name: install mcp-publisher
+description: >-
+  Download the pinned mcp-publisher release (modelcontextprotocol/registry)
+  and verify its Sigstore bundle with cosign, following the registry's own
+  GitHub Actions guide. Used by the server.json validation job in ci.yml and
+  the registry publish job in release.yml (Phase 64).
+inputs:
+  version:
+    description: mcp-publisher release tag to pin
+    required: false
+    default: v1.8.26
+runs:
+  using: composite
+  steps:
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+    - name: download and verify mcp-publisher
+      shell: bash
+      run: |
+        set -euo pipefail
+        os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+        arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+        archive="mcp-publisher_${os}_${arch}.tar.gz"
+        base_url="https://github.com/modelcontextprotocol/registry/releases/download/${{ inputs.version }}"
+
+        curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+        curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+        # The certificate identity is the publisher's release workflow at the
+        # pinned tag (checked against the bundle's SAN: the URI is exactly
+        # .../release.yml@refs/tags/<version>).
+        cosign verify-blob \
+          --bundle "$archive.sigstore.json" \
+          --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${{ inputs.version }}" \
+          --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+          "$archive"
+        tar xzf "$archive" mcp-publisher
+        rm -f "$archive" "$archive.sigstore.json"
+        bindir="$RUNNER_TEMP/mcp-publisher-bin"
+        mkdir -p "$bindir"
+        install -m 0755 mcp-publisher "$bindir/mcp-publisher"
+        echo "$bindir" >> "$GITHUB_PATH"

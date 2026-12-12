@@ -37,3 +37,46 @@ jobs:
           # PAT with push rights to portuber/homebrew-tap (cross-repo cask
           # publish); the default GITHUB_TOKEN cannot push there.
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+      - name: Render the MCP registry server.json
+        # Phase 64: stamp the tag's version, the .mcpb download URLs and
+        # their SHA-256 into the skeleton; the publish job below publishes
+        # the rendered document.
+        run: ./scripts/registry-server.sh "${GITHUB_REF_NAME}" dist
+      - name: Upload server.json for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-server-json
+          path: dist/server.json
+          retention-days: 1
+
+  publish-mcp:
+    name: publish to the MCP registry
+    needs: release
+    # Off until the maintainer switches it on (the Phase 64 maintainer-only
+    # list): publishing the card needs the right to publish under the
+    # io.github.portuber namespace (Owner role in the org) and the repo
+    # topics mcp + mcp-server. Set the repository variable
+    # MCP_REGISTRY_PUBLISH=on (Settings -> Secrets and variables ->
+    # Actions -> Variables) once those are in place; until then this job
+    # shows as skipped.
+    if: github.repository == 'portuber/portato' && vars.MCP_REGISTRY_PUBLISH == 'on'
+    runs-on: ubuntu-latest
+    permissions:
+      # No secret is stored: mcp-publisher login github-oidc exchanges this
+      # job's GitHub OIDC token for a registry token bound to
+      # io.github.portuber/* (the DoD alternative was an Environment secret
+      # with a required reviewer; OIDC needs none).
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-mcp-publisher
+      - uses: actions/download-artifact@v4
+        with:
+          name: registry-server-json
+      - name: Validate the rendered server.json
+        run: mcp-publisher validate server.json
+      - name: Authenticate to the registry (GitHub OIDC)
+        run: mcp-publisher login github-oidc
+      - name: Publish the card
+        run: mcp-publisher publish server.json

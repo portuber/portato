@@ -198,3 +198,26 @@ jobs:
           $still = (Get-ItemProperty -Path $run -Name Portato -ErrorAction SilentlyContinue).Portato
           if ($still) { throw "HKCU Run value 'Portato' still present after --legacy-runkey uninstall" }
           Write-Host "legacy Run value removed"
+
+  mcp-registry:
+    # Phase 64: the MCP registry listing. The checked-in server.json skeleton
+    # must stay valid against the live registry schema (mcp-publisher
+    # validate talks to registry.modelcontextprotocol.io), and the render
+    # script that stamps the real version + fileSha256 on release must keep
+    # producing a valid document. The skeleton's version and hashes are
+    # placeholders; the release workflow publishes the rendered file only.
+    name: server.json (mcp registry)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-mcp-publisher
+      - name: validate the checked-in skeleton
+        run: mcp-publisher validate server.json
+      - name: render smoke test (dummy bundles)
+        run: |
+          mkdir -p dist/mcp
+          for t in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64 windows_amd64 windows_arm64; do
+            : > "dist/mcp/portato-mcp_0.0.0_${t}.mcpb"
+          done
+          ./scripts/registry-server.sh v0.0.0 dist
+          mcp-publisher validate dist/server.json

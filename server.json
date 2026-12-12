@@ -1,0 +1,51 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.portuber/portato",
+  "title": "Portato",
+  "description": "Let AI agents see and manage your SSH port-forwarding tunnels through the portato daemon.",
+  "repository": {
+    "url": "https://github.com/portuber/portato",
+    "source": "github",
+    "id": "1282243404"
+  },
+  "version": "0.0.0",
+  "websiteUrl": "https://github.com/portuber/portato",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/portuber/portato/releases/download/v0.0.0/portato-mcp_v0.0.0_darwin_amd64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": { "type": "stdio" }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/portuber/portato/releases/download/v0.0.0/portato-mcp_v0.0.0_darwin_arm64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": { "type": "stdio" }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/portuber/portato/releases/download/v0.0.0/portato-mcp_v0.0.0_linux_amd64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": { "type": "stdio" }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/portuber/portato/releases/download/v0.0.0/portato-mcp_v0.0.0_linux_arm64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": { "type": "stdio" }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/portuber/portato/releases/download/v0.0.0/portato-mcp_v0.0.0_windows_amd64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": { "type": "stdio" }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/portuber/portato/releases/download/v0.0.0/portato-mcp_v0.0.0_windows_arm64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}
