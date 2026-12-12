@@ -55,6 +55,11 @@ portato attach         -> explicit TUI client to the daemon (error if the daemon
 
 portato list           -> CLI: a table of every tunnel's status (stdout)
                           `--json`: one JSON document (machine-readable, Phase 20)
+portato status <name>  -> CLI: print one tuber's state (+ error text); the verdict is the exit
+                          code (the Phase 54 table below — scripts, CI, systemd ExecStartPost)
+portato wait <name>    -> CLI: block until the tuber is connected or --timeout (default 30s,
+                          0 waits forever) elapses; reports the last-seen state under the same
+                          exit codes as status (Phase 54)
 portato enable <name>  -> CLI: enable a tunnel on the daemon
 portato disable <name> -> CLI: disable a tunnel on the daemon
 portato restart <name> -> CLI: restart a tunnel
@@ -95,8 +100,10 @@ portato completion <shell> -> emit a TAB-completion script (bash|zsh|fish|powers
                            enable/disable/restart/forward <name> and logs --tuber complete tuber
                            names from config.yaml (no daemon needed)
 portato update check    -> CLI: fetch the latest GitHub release and compare with the running
-                           binary (explicit, ignores consent and cache age; exit 0 on "available"
-                           and "up to date", non-zero only on error) (Phase 49)
+                           binary (explicit, ignores consent and cache age). Exit codes: 0 up
+                           to date, 10 update available, 11 not comparable, 1 on error;
+                           `--json` emits {"current","latest","verdict","url"} (Phase 49;
+                           exit codes and --json are Phase 54)
 portato update consent <on|off|ask>
                        -> set defaults.update_check: on = daily background checks, off = never,
                            ask = forget the answer, re-ask on the next interactive launch (Phase 49)
@@ -115,6 +122,42 @@ For `portato` (smart): the daemon's presence is detected by reading the discover
 > is appended only when the terminal is emoji-capable (the §11 logo gate:
 > `GOOS=darwin` default, `PORTATO_LOGO_EMOJI=on|off` override, off under
 > `PORTATO_LOGO=off`). Subcommand `--help` output is unchanged.
+
+### CLI exit codes (Phase 54)
+
+`portato status <name>` and `portato wait <name> [--timeout 30s]` answer
+tunnel health in the exit code. The table is CLI stability surface: it is
+contract, additive, and changes only additively (a MINOR at most).
+
+| code | meaning |
+|------|---------|
+| 0 | connected |
+| 1 | error |
+| 2 | off |
+| 3 | connecting or reconnecting |
+| 4 | unknown tuber |
+| 5 | daemon unreachable |
+
+`wait` polls the daemon over IPC (200ms growing to a 1s cap, never a busy
+loop) until the tuber is connected, the timeout elapses or the process is
+interrupted; a timeout reports the last-seen state under the same table,
+so "still connecting" and "error" stay distinguishable in a script.
+`--timeout 0` waits forever. The poll lives in `internal/health` (over a
+List-only interface) so the Phase 62 MCP tools reuse it.
+
+`portato update check` uses a separate class: 0 up to date, 10 update
+available, 11 not comparable (a dev build, or a latest tag that is not a
+strict vX.Y.Z), 1 on error; with `--json` it emits
+`{"current","latest","verdict","url"}`. Every other command keeps the
+cobra default: 0 success, 1 error.
+
+`portato doctor --json` emits the same findings as the text lines as one
+document — `{"version","commit","built","findings":
+[{"check","status","detail"}],"failed":N}` with status `ok|info|fail` —
+collected by the corpus in `internal/doctor` (from where the Phase 63 MCP
+doctor tool reads them; `internal/cmd` imports `internal/mcp`, so the
+findings cannot live there). The exit code is unchanged: non-zero on any
+failed check.
 
 ### MCP server contract (`portato mcp`, Phase 61)
 
@@ -826,8 +869,10 @@ applies anything on its own.
   only when the running version is a comparable release and the cache is
   strictly newer).
 - **`portato update check`** is the explicit, consent-independent check:
-  prints current/latest/verdict + release URL; exit 0 on "available" and
-  "up to date", non-zero only on error. A successful check feeds the
+  prints current/latest/verdict + release URL, or one `--json` document
+  (`{"current","latest","verdict","url"}`). Exit codes (Phase 54, a
+  separate class from the tunnel table in §3): 0 up to date, 10 update
+  available, 11 not comparable, 1 on error. A comparable check feeds the
   cache; a dev build reports "not comparable" without poisoning it.
 - **`portato update apply`** (Phase 50) downloads the platform archive,
   verifies the SHA-256 against `checksums.txt` (both fetched into a temp

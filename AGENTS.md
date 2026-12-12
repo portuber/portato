@@ -40,6 +40,8 @@ internal/
   log/                slog setup + rotating writer (phase 13)
   sshtest/            in-process SSH server test fixture (phase 16 E2E)
   mcp/                stdio MCP server, read-only tools (phase 61)
+  health/             status/wait verdict poll over the daemon list (phase 54)
+  doctor/             doctor findings corpus, text + --json (phase 54)
 ```
 
 ## Build & verify

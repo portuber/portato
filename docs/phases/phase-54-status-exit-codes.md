@@ -15,18 +15,18 @@ Scripts, CI and systemd units can ask "is this tunnel healthy?" and get the answ
 
 ## Tasks
 
-- [ ] `portato status <name>`: prints state (+ error text); exit codes: 0 connected, 1 error, 2 off, 3 connecting/reconnecting, 4 unknown tuber, 5 daemon unreachable.
-- [ ] `portato wait <name> [--timeout 30s]`: blocks until connected or timeout; same exit codes.
-- [ ] `doctor --json`: structured findings.
-- [ ] `update check --json` and a distinct exit code for "update available" (separate class from the tunnel codes).
-- [ ] Exit-code table documented in help text and SPEC.
+- [x] `portato status <name>`: prints state (+ error text); exit codes: 0 connected, 1 error, 2 off, 3 connecting/reconnecting, 4 unknown tuber, 5 daemon unreachable.
+- [x] `portato wait <name> [--timeout 30s]`: blocks until connected or timeout; same exit codes.
+- [x] `doctor --json`: structured findings.
+- [x] `update check --json` and a distinct exit code for "update available" (separate class from the tunnel codes).
+- [x] Exit-code table documented in help text and SPEC.
 
 ## Definition of Done
 
-- [ ] `portato status <name>; echo $?` returns 0 for a connected tuber, 1 for an errored one; `wait` honours `--timeout`.
-- [ ] `doctor --json` output parses; `update check` exit codes distinguish the verdicts.
-- [ ] The exit-code table is in the help text and SPEC.
-- [ ] `make fmt && make vet && make test && make lint` clean.
+- [x] `portato status <name>; echo $?` returns 0 for a connected tuber, 1 for an errored one; `wait` honours `--timeout`.
+- [x] `doctor --json` output parses; `update check` exit codes distinguish the verdicts.
+- [x] The exit-code table is in the help text and SPEC.
+- [x] `make fmt && make vet && make test && make lint` clean.
 
 ## Verification
 
@@ -41,3 +41,38 @@ go test ./internal/cmd/... -run 'TestStatus|TestWait|TestDoctorJSON' -v
 - The MCP tools reuse two outputs of this phase: the `wait` poll (Phase 62) and
   the `doctor --json` findings (Phase 63). Keep both in functions a caller
   outside `internal/cmd` can reach, not inline in the command bodies.
+
+## Implementation notes
+
+- The verdict plumbing is a typed `exitError` returned by RunE and mapped by
+  `cmd.ExitCode` in `main.go` (a non-verdict error still exits 1). A
+  messageless verdict stays silent on stderr: the state/verdict line on stdout
+  is the whole output; wrapped errors (daemon-down hint, unknown tuber) print
+  once via `printSilencedError` as before.
+- The wait poll lives in `internal/health` over a List-only `Lister` interface
+  (satisfied by `*client.Client` and `mcp.DaemonClient`); 200ms growing to a
+  1s cap, ctx-aware, timeout 0 = forever. `wait` maps a List failure
+  mid-wait to code 5 (the daemon stopped answering) and Ctrl-C to the
+  last-seen state's code.
+- The doctor corpus moved into `internal/doctor` (`Run(Options) Report`,
+  text lines streamed byte-identically; the cmd seam vars wire into Options,
+  so the existing doctor tests run unchanged). `--json` prints
+  `{"version","commit","built","findings":[{"check","status","detail"}],
+  "failed":N}`; the Phase-49 consent ask never fires under `--json`.
+  `processIsPortato` and the `autostartInstalled` platform pair moved with
+  the corpus; `stop`'s seam points at `doctor.ProcessIsPortato`.
+- `update check`: 10 update available, 11 not comparable (dev build /
+  malformed latest), 0 up to date, 1 on error; `--json` emits
+  `{"current","latest","verdict","url"}`. The cache is still fed only by
+  comparable verdicts. `updateCheckCmd` gained SilenceUsage/SilenceErrors:
+  the verdict codes made non-nil returns a happy path, and cobra was dumping
+  usage under them (caught on the live run).
+- Live-verified against the running daemon: status 0 (connected tuber) /
+  2 (off tuber) / 4 (unknown name); wait 0 instantly on connected, "timed
+  out after 1s" + 2 on an off tuber under `--timeout 1s`; `doctor --json`
+  parses (23 findings, 0 failed); `update check` exits 11 on this dev build
+  with both text and `--json`. The errored-tuber code 1 is covered by unit
+  tests (no live errored tuber; forcing one would mutate the daemon).
+- Windows note: `wait` uses `signal.NotifyContext(os.Interrupt, syscall.SIGTERM)`
+  like `mcp`; the moved platform files cross-compile for windows/linux
+  (`GOOS=windows GOARCH=amd64 go build ./...` clean).
