@@ -85,3 +85,16 @@ go test ./internal/mcp/... -run 'TestMCPVersion' -v
   warns nothing.
 - **Registry check command** (the DoD curl) hits the v0.1 preview API; the
   `mcp-registry` CI job talks to the same schema for validation.
+- **Re-run gotcha (found on the v1.15.0 tag):** "Re-run all jobs" on a
+  completed release run fails with this config, and a config fix cannot
+  reach it - the re-run checks out the tag's commit, not main. Two hits:
+  goreleaser reuses the existing release but a re-upload of a same-named
+  asset answers 422, and with `replace_existing_artifacts` unset (an
+  opt-in option, confirmed against the goreleaser source) that error is
+  unrecoverable; upload-artifact v4 would then 409 on the previous
+  attempt's `registry-server-json` artifact (`overwrite` is opt-in too).
+  The recovery is a new patch tag, not a re-run: v1.15.1 was cut exactly
+  for that, to publish the card after `MCP_REGISTRY_PUBLISH` was enabled
+  post-v1.15.0. The loud failure is a feature - silent asset replacement
+  is the mutable-release hazard goreleaser's own immutable-releases move
+  warns about.
