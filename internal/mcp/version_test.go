@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -76,6 +77,7 @@ func TestMCPVersionWarningSuppressed(t *testing.T) {
 		daemonVer string
 	}{
 		{"matching versions", "1.10.0", "1.10.0"},
+		{"same version, one side v-prefixed", "1.10.0", "v1.10.0"},
 		{"daemon is a dev build", "1.10.0", "dev"},
 		{"daemon did not report a version", "1.10.0", ""},
 		{"server is a dev build", "dev", "1.8.0"},
@@ -127,6 +129,30 @@ func TestMCPVersionWarningNeedsDaemon(t *testing.T) {
 	}
 }
 
+func TestMCPVersionWarningDaemonVersionError(t *testing.T) {
+	// The dial succeeds but /healthz itself fails: no version to compare,
+	// so the result carries only the tool's own error, no warning.
+	fd := &fakeDaemon{
+		daemonVerErr: errors.New("healthz transport error"),
+	}
+	opts := Options{
+		Version: "1.10.0",
+		Dial:    func() (DaemonClient, error) { return fd, nil },
+	}
+	res := runSessionOpts(t, opts,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tubers"}}`,
+	)
+	call := res[0]["result"].(map[string]any)
+	content, ok := call["content"].([]any)
+	if !ok || len(content) != 1 {
+		t.Fatalf("expected only the tool error, got %v", call["content"])
+	}
+	text, _ := content[0].(map[string]any)["text"].(string)
+	if strings.HasPrefix(text, "warning: this portato binary") {
+		t.Errorf("DaemonVersion failed: tool result carries a warning: %q", text)
+	}
+}
+
 func TestMCPVersionComparable(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -145,10 +171,6 @@ func TestMCPVersionComparable(t *testing.T) {
 	}
 }
 
-// errDaemonDownTest stands in for the daemon-down dial error in tests that
-// do not import the cmd package.
-var errDaemonDownTest = &daemonDownError{}
-
-type daemonDownError struct{}
-
-func (*daemonDownError) Error() string { return "portato daemon is not running" }
+// errDaemonDownTest stands in for the daemon-down dial error (the real one
+// is cmd's unexported errDaemonDown, not importable from here).
+var errDaemonDownTest = errors.New("portato daemon is not running")

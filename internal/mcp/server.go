@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	"github.com/portuber/portato/internal/config"
@@ -332,7 +333,7 @@ func (s *Server) versionWarning() string {
 	if err != nil || !comparableVersion(daemonVer) {
 		return ""
 	}
-	if daemonVer == s.version {
+	if strings.TrimPrefix(daemonVer, "v") == strings.TrimPrefix(s.version, "v") {
 		return ""
 	}
 	return fmt.Sprintf("warning: this portato binary (%s) and the daemon (%s) are different releases; update one so both run the same version", s.version, daemonVer)
@@ -342,6 +343,9 @@ func (s *Server) versionWarning() string {
 // Embedded release versions ("1.10.0", with or without the v) can; dev and
 // unstamped builds cannot (update.ParseVersion's rule, kept local so the
 // server does not import the update checker for one string comparison).
+// The v prefix is tolerated at the comparison above: release builds stamp
+// both sides from the same bare-semver ldflag, but a custom build stamped
+// with a v-prefixed version must not warn against a release daemon.
 func comparableVersion(v string) bool {
 	return v != "" && v != "dev"
 }

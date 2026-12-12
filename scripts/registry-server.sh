@@ -39,7 +39,7 @@ hash_one() {
 
 set -- "$dist"/mcp/portato-mcp_"$version"_*.mcpb
 if [ ! -f "$1" ]; then
-    echo "registry-server: no portato-mcp_v${version}_*.mcpb under $dist/mcp" >&2
+    echo "registry-server: no portato-mcp_${version}_*.mcpb under $dist/mcp" >&2
     exit 1
 fi
 

@@ -49,6 +49,8 @@ cross: build-all
 # snapshot builds the full cross-platform release matrix locally via goreleaser
 # (darwin/linux × amd64/arm64), writing archives + checksums.txt to dist/.
 # No publish. Requires goreleaser: go install github.com/goreleaser/goreleaser/v2@latest
+# plus zip (the .mcpb pack hook) and jq (scripts/registry-server.sh; the CI
+# images ship both, macOS needs: brew install jq zip).
 snapshot:
 	goreleaser release --snapshot --clean
 

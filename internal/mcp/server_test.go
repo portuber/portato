@@ -41,7 +41,11 @@ type fakeDaemon struct {
 
 	// daemonVersion is what DaemonVersion reports; the zero value ("") is
 	// not comparable, so by default no version warning is prepended.
+	// daemonVerErr, when set, makes DaemonVersion fail (a daemon that
+	// answers /healthz with a transport error); the warning is suppressed
+	// there too.
 	daemonVersion string
+	daemonVerErr  error
 }
 
 // updatedCall records one UpdateTuber call: the name asked for and the
@@ -52,7 +56,7 @@ type updatedCall struct {
 }
 
 func (f *fakeDaemon) DaemonVersion() (string, error) {
-	return f.daemonVersion, nil
+	return f.daemonVersion, f.daemonVerErr
 }
 
 func (f *fakeDaemon) List() ([]forward.Status, error) {
