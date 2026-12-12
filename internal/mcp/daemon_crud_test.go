@@ -279,8 +279,24 @@ func TestMCPUpdateTuberViaDaemon(t *testing.T) {
 		t.Fatalf("password_auth did not persist as an explicit false: %v", got.PasswordAuth)
 	}
 
-	// No tool result ever contains the secret: not just the update answer,
-	// every other tool the session can call is checked too.
+	// An unknown name is an argument error.
+	text := toolErrText(t, callTool(t, sockPath, "update_tuber", `{"name":"nope","local":"1234"}`))
+	if !strings.Contains(text, `no tuber is named "nope"`) {
+		t.Fatalf("unknown-tuber error = %q", text)
+	}
+}
+
+// TestMCPNoSecretsResults is the DoD sweep: after an update_tuber carries a
+// SOCKS5 password through the read-modify-persist, no tool the session can
+// call returns it. Every answer's whole JSON-RPC line is checked, not just
+// the structured view - the error and text channels are part of a result.
+func TestMCPNoSecretsResults(t *testing.T) {
+	_, _, _, sockPath, _ := crudFixture(t)
+
+	resp := callTool(t, sockPath, "update_tuber", `{"name":"test-db","tags":["db"]}`)
+	if entry := crudEntryOf(t, resp); entry.Name != "test-db" {
+		t.Fatalf("entry = %+v: the update must succeed before the sweep", entry)
+	}
 	raw, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatal(err)
@@ -288,26 +304,28 @@ func TestMCPUpdateTuberViaDaemon(t *testing.T) {
 	if strings.Contains(string(raw), "hunter2") {
 		t.Fatal("the update result leaks the socks5 password")
 	}
-	for _, tool := range []struct{ name, args string }{
+	assertNoSecretInResults(t, sockPath, "test-db", "hunter2")
+}
+
+// assertNoSecretInResults calls the other tools the session can reach and
+// fails when any answer's JSON-RPC line contains the secret.
+func assertNoSecretInResults(t *testing.T, sockPath, tuber, secret string) {
+	t.Helper()
+	tools := []struct{ name, args string }{
 		{"list_tubers", `{}`},
-		{"get_tuber_logs", `{"name":"test-db"}`},
+		{"get_tuber_logs", fmt.Sprintf(`{"name":%q}`, tuber)},
 		{"doctor", `{}`},
-		{"enable_tuber", `{"name":"test-db","wait_seconds":1}`},
-	} {
-		other := callTool(t, sockPath, tool.name, tool.args)
-		rawOther, err := json.Marshal(other)
+		{"enable_tuber", fmt.Sprintf(`{"name":%q,"wait_seconds":1}`, tuber)},
+	}
+	for _, tool := range tools {
+		resp := callTool(t, sockPath, tool.name, tool.args)
+		raw, err := json.Marshal(resp)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(rawOther), "hunter2") {
-			t.Fatalf("%s result leaks the socks5 password", tool.name)
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("%s result leaks %q", tool.name, secret)
 		}
-	}
-
-	// An unknown name is an argument error.
-	text := toolErrText(t, callTool(t, sockPath, "update_tuber", `{"name":"nope","local":"1234"}`))
-	if !strings.Contains(text, `no tuber is named "nope"`) {
-		t.Fatalf("unknown-tuber error = %q", text)
 	}
 }
 
