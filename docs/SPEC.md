@@ -257,6 +257,13 @@ of dialing the daemon, so a broken daemon is a finding, not a tool error.
   hint. The server never starts or stops the daemon. `doctor` is the
   exception: it runs locally and answers without a daemon (a down daemon is
   one of its findings).
+- **Version warning (Phase 64):** a registry-installed bundle carries its own
+  copy of the `portato` binary, which can be older or newer than the daemon.
+  On every `tools/call` the server reads the daemon's version from
+  `GET /healthz` and, when it differs from its own, prepends one extra text
+  content block to the result (the payload and `structuredContent` stay
+  unchanged). Dev and unstamped builds are not comparable (the §16 rule) and
+  an unreachable daemon adds no warning - the tool error already says that.
 - Annotations are explicit: `readOnlyHint: true` on the read-only tools,
   `idempotentHint` on enable and disable, `destructiveHint: false` on all.
 - `--readonly` leaves the mutating tools out of `tools/list` and a call to one
@@ -992,7 +999,47 @@ applies anything on its own.
   api.github.com is the entire footprint; `HTTPS_PROXY`/`NO_PROXY` are
   honoured by the default transport.
 
-## 17. Open questions (to resolve as we go)
+## 17. Release pipeline and the MCP registry (Phase 64)
+
+The release flow itself is unchanged - `make release-*` (see
+`docs/VERSIONING.md`) hands a `v*` tag to the goreleaser workflow, which
+publishes the GitHub Release, the Homebrew cask, the Scoop manifest and the
+deb/rpm packages. Phase 64 adds one publishing step after it: the MCP
+registry card, so editors with a gallery install the server instead of a
+pasted snippet.
+
+- **Bundles:** a goreleaser build post-hook (`scripts/mcpb-pack.sh`) packs
+  each of the six targets into an `.mcpb` bundle (a zip of `manifest.json`
+  and the `portato` binary, `command ${__dirname}/portato mcp`) under
+  `dist/mcp/`; the bundles ride the Release as extra files with their SHA-256
+  in `checksums.txt`. The bundle ships the **full** binary (measured:
+  14.3 MB stripped, 5.3-6.0 MB zipped, vs 4.2 MB for an mcp-only build): one
+  artifact per release keeps the bundle binary and the daemon on the same
+  version lineage, which the version warning above compares.
+- **The card:** `server.json` at the repo root (`io.github.portuber/portato`,
+  description <= 100 characters, one `mcpb` package entry per bundle with
+  `transport: stdio`). Its `version` and `fileSha256` values are placeholders;
+  on a tag, `scripts/registry-server.sh` renders the real document into
+  `dist/server.json` from the tag's version, the bundle download URLs and
+  their hashes. The registry stores metadata only - the bundles stay on the
+  GitHub Release.
+- **CI:** an `mcp-registry` job validates the checked-in skeleton with
+  `mcp-publisher validate` (a live call to the registry schema) plus a render
+  smoke test, so the skeleton cannot drift.
+- **Publish credential: GitHub OIDC.** The `publish-mcp` job in the release
+  workflow runs `mcp-publisher login github-oidc` (`id-token: write`) and
+  `mcp-publisher publish` - no registry token is stored in the repository.
+  The alternative the DoD allows (an Environment secret with a required
+  reviewer) is not used. The job is gated behind the `MCP_REGISTRY_PUBLISH`
+  repository variable: the maintainer switches it on once the repo topics
+  (`mcp`, `mcp-server`) are set and the `io.github.portuber` namespace right
+  is confirmed. The publisher binary itself comes from a pinned, cosign-
+  verified download (`.github/actions/install-mcp-publisher`).
+- The registry is a preview (API freeze v0.1): a breaking change or a data
+  reset can force a republish. Zed does not read the registry yet; its users
+  keep the Phase 61 snippet.
+
+## 18. Open questions (to resolve as we go)
 
 - IPC authorization: only filesystem permissions (0600) or a token? -> **resolved (Phase 18)**: a 32-byte bearer token in `<socketDir>/portato.token`, layered on the `0600` socket; `--ipc-token off` disables it. See §6.
 - Where to store a passphrase for an identity when the agent is unavailable? -> **resolved (Phase 19)**: an in-memory cache (per process, so reconnects don't re-prompt) plus the OS keyring (macOS Keychain / Linux Secret Service / Windows Credential Manager via `zalando/go-keyring`) for cross-restart persistence. Opt-in keyring persistence via `defaults.identity_passphrase_store` (off by default); explicit `portato add-identity`/`forget-identity` always write/clear the keyring. Nothing is ever written to disk in plaintext. See §9.

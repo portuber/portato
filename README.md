@@ -239,6 +239,16 @@ there (`which portato`). For a read-only server, add `--readonly` to the args
 }
 ```
 
+**Install from the gallery (VS Code)**: instead of the snippet, search
+"portato" among VS Code's MCP servers and install it - the card
+`io.github.portuber/portato` in the official MCP registry. The install
+downloads the `.mcpb` bundle for your platform, which ships its own copy of
+the `portato` binary and runs `portato mcp` with it. That copy can be older
+or newer than the installed daemon; while the two differ, every tool result
+carries a one-line warning, so update whichever is behind. The bundle does
+not install the daemon or the TUI - `portato` from a release or package
+manager stays the main entrypoint.
+
 **Zed** (`settings.json`, `zed: open settings file`):
 
 ```json
