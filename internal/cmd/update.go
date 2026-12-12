@@ -57,7 +57,9 @@ text: {"current","latest","verdict","url"} with the verdict up-to-date |
 update-available | not-comparable. The verdict codes are a separate class
 from the tunnel codes of status/wait and are CLI stability surface
 (docs/SPEC.md section 3, "CLI exit codes").`,
-	RunE: updateCheckRunE,
+	SilenceUsage:  true,
+	SilenceErrors: true,
+	RunE:          updateCheckRunE,
 }
 
 var (
