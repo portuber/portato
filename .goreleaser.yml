@@ -148,11 +148,18 @@ changelog:
   use: git
   sort: asc
   filters:
+    # Optional Conventional-Commits scope (docs(phase-63): ...) must not
+    # defeat the filter. feat!:/refactor!: stay visible: VERSIONING.md
+    # requires breaking commits to flag in the changelog.
     exclude:
-      - "^docs:"
-      - "^test:"
-      - "^chore:"
-      - "^Merge"
+      - '^docs(\([^)]*\))?:'
+      - '^style(\([^)]*\))?:'
+      - '^refactor(\([^)]*\))?:'
+      - '^test(\([^)]*\))?:'
+      - '^build(\([^)]*\))?:'
+      - '^ci(\([^)]*\))?:'
+      - '^chore(\([^)]*\))?:'
+      - '^Merge'
 
 snapshot:
   version_template: "{{ .Tag }}-next"
