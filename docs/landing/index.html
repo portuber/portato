@@ -234,6 +234,10 @@ m7 -323 c12 -92 11 -331 -1 -343 -7 -7 -151 -37 -156 -33 -2 2 20 52 47 112
           <p>Start standalone, then hand off to the daemon without dropping a connection — already-bound local listeners are passed over SCM_RIGHTS, so the port never goes down (macOS/Linux; on Windows the port is briefly rebound).</p>
         </div>
         <div class="card">
+          <h3>Editor agents (MCP)</h3>
+          <p><code>portato mcp</code> runs a Model Context Protocol server over stdio: the agent gets <code>list_tubers</code> and <code>get_tuber_logs</code> in Claude Code, Cursor, VS Code, Zed or opencode. Read-only by design: it can look, not touch.</p>
+        </div>
+        <div class="card">
           <h3>Cross-platform</h3>
           <p>macOS, Linux and Windows from the same release. Named-pipe IPC, ssh-agent over the OpenSSH pipe, and autostart as a real Windows service (SCM) that starts at boot — no login needed.</p>
         </div>
@@ -396,6 +400,7 @@ portato list     # status on stdout</code></pre>
     <div class="container">
       <h2>VS Code extension</h2>
       <p class="lede left">Manage tunnels from a tree view: create and edit tunnels in a form, toggle or restart them, drag-and-drop to reorder, group and filter by tags, and watch live logs with a level filter. Plus a status-bar quick pick with an attention indicator, SSH config import, doctor, and a Get Started walkthrough.</p>
+      <p class="lede left">Driving with an AI agent instead? <code>portato mcp</code> gives it read-only tunnel tools in any MCP client: VS Code, Claude Code, Cursor, Zed or opencode.</p>
       <!-- TODO: add a tree-view screenshot here once a suitable asset exists -->
       <p class="note"><strong>Requirements.</strong> VS Code 1.90+, macOS or Linux, and the portato daemon 1.11.0+ (the extension checks the version and warns).</p>
       <div class="cta left">
