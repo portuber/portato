@@ -82,10 +82,10 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 
 **Phases 52–59 are registered from the September 2026 multi-model feature
 analysis.** Done `[x]`: 52 editor round-trip integrity (fixes a silent
-field-loss bug), 53 CLI CRUD (`add`/`set`/`rm`), 55 metadata-only refresh,
-56 port preflight, 60 ssh-config leniency + CLI failure visibility (from
-issue #4 follow-ups), 61 MCP server, read-only tools. In progress
-`[~]`: 54 status/exit codes. Pending `[ ]`, in the recommended order:
+field-loss bug), 53 CLI CRUD (`add`/`set`/`rm`), 54 status/exit codes,
+55 metadata-only refresh, 56 port preflight, 60 ssh-config leniency + CLI
+failure visibility (from issue #4 follow-ups), 61 MCP server, read-only
+tools. Pending `[ ]`, in the recommended order:
 the MCP stages 62-64 (toggle tools, create/update + `doctor`, registry listing); then the engine
 batch — 57 foundation (unified reconnect driver + typed events) gating 58
 fast reconnect and 59 hooks/notifications. Per-tunnel stats is deferred
@@ -259,7 +259,7 @@ Phases 61-64.
 - **Phase 50** — self-update (done, `[x]`): `portato update apply [--yes|--force|--dry-run]` — download the GOOS/GOARCH archive, SHA256-verify against `checksums.txt`, atomic swap with a one-level `portato.old` rollback; package-managed installs (brew/scoop/deb/rpm/apk/go install) are detected and refused in place, printing the channel's own upgrade command (Windows Scoop/SCM included — the Phase-47 `current`-junction is never desynced); a live daemon is detected and prompted to restart. Windows direct installs swap via a staged `portato.new` completed at the next launch (pre-cobra, the Phase-47 precedent). **Shipped in v1.8.0**, with the same-day GO-2026-6303 x/crypto fix as v1.8.1; verified live twice — the brew channel defers to `brew upgrade` with the exact command, and a v1.8.1 direct install self-updated to v1.8.3 (the GO-2026-6354 round) in one apply. depends_on [49].
 - **Phase 52** — Editor round-trip integrity + missing fields (done, `[x]`): the editor keeps the source `config.Tuber` and overlays the form on save, so it can no longer silently drop fields it has no input for — today every save erases `socks5_user`/`socks5_password` (rewritten as `""`, dropping a `dynamic` tuber's proxy to NoAuth) and `password_auth: false` (the key disappears, reverting to on-by-default); both `e` and `Shift+C` trigger it, and the daemon persist path shares `ReplaceTuberNode`. The same phase exposes the currently-unreachable fields (`jump`, `socks5_*`, `password_auth`) in the editor; regression tests go through the real YAML persist path. **Shipped in v1.9.0**. depends_on [].
 - **Phase 53** — CLI tuber CRUD `add`/`set`/`rm` (done, `[x]`): cobra commands over the already-existing `client.AddTuber/UpdateTuber/DeleteTuber` IPC and the comment-preserving persist — tunnel management without the TUI (CI, Ansible, dotfiles). `set` is read-modify-persist, never a rebuild from flags. **Shipped in v1.9.0**. depends_on [].
-- **Phase 54** — `status`/`wait` + machine-readable exit codes (in progress, `[~]`): `portato status <name>` answers health in the exit code (0 connected / 1 error / 2 off / …), `wait --timeout` blocks for CI and systemd `ExecStartPost`, plus `doctor --json` and a machine-readable `update check` with distinct verdict codes; the exit-code table becomes documented CLI contract. depends_on [].
+- **Phase 54** — `status`/`wait` + machine-readable exit codes (done, `[x]`): `portato status <name>` answers health in the exit code (0 connected / 1 error / 2 off / …), `wait --timeout` blocks for CI and systemd `ExecStartPost`, plus `doctor --json` and a machine-readable `update check` with distinct verdict codes; the exit-code table becomes documented CLI contract. depends_on [].
 - **Phase 55** — Metadata-only refresh (done, `[x]`): promoted from the candidate list (item 6) — a tags-only edit routes through `UpdateMetadata` (cfg + notify, no restart) instead of a full `Reconfigure`, so live tag edits stop blipping connected tunnels; `Status().Tags` stays fresh. **Shipped in v1.9.0**. depends_on [].
 - **Phase 56** — Port preflight + `local: 0` auto port (done, `[x]`): the busy-local-port error is caught at enable time (not post-factum via the reconnect loop), `local: 0` binds an ephemeral free port and reports the actual value in `Status`, and the phase-39 duplicate auto-bump is lifted out of the TUI into a shared helper. **Shipped in v1.9.0**. depends_on [].
 - **Phase 57** — Engine foundation (pending, `[ ]`): no user-visible change — unify the duplicated `run()`/`runRemote()` reconnect loops into one driver (parity-tested), and give the change event a typed payload (name, old/new state, error) instead of today's bare `struct{}{}` that forces every consumer to re-`List()`. The prerequisite layer for 58–59. depends_on [].
@@ -273,8 +273,8 @@ Phases 61-64.
 
 ## Current work
 
-**Phases 0-56, 60 and 61: all `[x]` except the registered 54, now in
-progress; pending besides it: 57-59 and 62-64 (`[ ]`).** The most recent batch:
+**Phases 0-56, 60 and 61: all `[x]`; pending: 57-59 and 62-64 (`[ ]`).** The
+most recent batch:
 
 - **Phase 55** — metadata-only refresh: a tags-only edit routes through the
   new `Tuber.UpdateMetadata` (swap cfg + defaults in place, notify, no

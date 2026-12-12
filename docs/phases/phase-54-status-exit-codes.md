@@ -1,7 +1,7 @@
 ---
 phase: 54
 title: "status / wait + machine-readable exit codes"
-status: in-progress
+status: done
 depends_on: []
 ---
 
@@ -93,3 +93,12 @@ go test ./internal/cmd/... -run 'TestStatus|TestWait|TestDoctorJSON' -v
   Consciously skipped: panicking on `exitErr(0)` (the degradation is
   safe and tested) and the deliberate `fileExists` duplication between
   cmd and doctor.
+- Review round 2 (over the two fix commits): every round-1 finding
+  closed, no new defects, verdict mergeable. Its three non-blocking
+  remainders stay as recorded decisions, not debt:
+  `WaitOutcome.String()` is kept (the tests print it via %v, and the MCP
+  wait tools will be its first production caller); the moved corpus text
+  keeps its em dashes (the round-1 scoping of new comments only stands;
+  a repo-wide ASCII pass would be a separate maintainer decision); and
+  the two-level negative-timeout validation (CLI + API) is deliberate,
+  each layer serving a different caller.
