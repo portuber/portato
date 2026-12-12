@@ -276,13 +276,29 @@ func TestMCPUpdateTuberViaDaemon(t *testing.T) {
 		t.Fatalf("password_auth did not persist as an explicit false: %v", got.PasswordAuth)
 	}
 
-	// No tool result carries the secret: the whole JSON-RPC line is checked.
+	// No tool result ever contains the secret: not just the update answer,
+	// every other tool the session can call is checked too.
 	raw, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(raw), "hunter2") {
 		t.Fatal("the update result leaks the socks5 password")
+	}
+	for _, tool := range []struct{ name, args string }{
+		{"list_tubers", `{}`},
+		{"get_tuber_logs", `{"name":"test-db"}`},
+		{"doctor", `{}`},
+		{"enable_tuber", `{"name":"test-db","wait_seconds":1}`},
+	} {
+		other := callTool(t, sockPath, tool.name, tool.args)
+		rawOther, err := json.Marshal(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(rawOther), "hunter2") {
+			t.Fatalf("%s result leaks the socks5 password", tool.name)
+		}
 	}
 
 	// An unknown name is an argument error.
