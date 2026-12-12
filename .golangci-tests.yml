@@ -1,12 +1,18 @@
-# golangci-lint config — the test-complexity gate that mirrors codefactor.io.
+# golangci-lint config - the test-complexity gate next to codefactor.io.
 #
 # The main .golangci.yml exempts _test.go from gocyclo (legit table-driven /
-# E2E tests run high), so `make lint` would not flag a too-complex test until
-# CodeFactor reported it on the public repo (Phase 46's TestEnableDisableRestart_Tag
-# at ~20 was caught this way). This second pass runs gocyclo at codefactor.io's
-# ~18 threshold on every file. For production it is strictly looser than the
-# main pass's @15, so it flags nothing new there; the only NEW catches are
-# _test.go functions >18 — shifted left from CodeFactor to `make lint`.
+# E2E tests run high), so `make lint` alone would not flag a too-complex
+# test until CodeFactor reported it on the public repo (Phase 46's
+# TestEnableDisableRestart_Tag at ~20, phase 63's TestMCPUpdateTuberViaDaemon
+# at ~17 - both caught this way, both split). This second pass runs gocyclo
+# at 18 on every file. 15 (gocyclo's default, the assumed CodeFactor
+# threshold) was probed and rejected: it flags seven legacy tests at 16-18
+# that CodeFactor has never reported, and a 17 got flagged while known
+# 16-18s went unreported - CodeFactor's counting is not gocyclo's, so the
+# gate is an early warning, not a mirror: when CodeFactor reports anyway,
+# split the test the same way. For production it is strictly looser than
+# the main pass's @15, so it flags nothing new there; the only NEW catches
+# are _test.go functions >18.
 #
 # Install:  go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
 # Run:      make lint   (runs both .golangci.yml and this file)
@@ -23,4 +29,4 @@ linters:
 
 linters-settings:
   gocyclo:
-    min-complexity: 18 # codefactor.io's threshold; the main pass stays stricter at 15 for production
+    min-complexity: 18 # kept after the 15 probe: seven legacy tests sit at 16-18 unflagged by codefactor; the main pass runs 15 on production
