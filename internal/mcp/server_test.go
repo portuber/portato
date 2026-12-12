@@ -24,6 +24,12 @@ type fakeDaemon struct {
 	logs     map[string][]routelog.Entry
 	logsErr  error
 	onList   func()
+
+	enabled   []string
+	disabled  []string
+	restarted []string
+	onToggle  func(name string)
+	toggleErr error
 }
 
 func (f *fakeDaemon) List() ([]forward.Status, error) {
@@ -41,6 +47,30 @@ func (f *fakeDaemon) Logs(name string) ([]routelog.Entry, error) {
 		return nil, f.logsErr
 	}
 	return f.logs[name], nil
+}
+
+func (f *fakeDaemon) Enable(name string) error {
+	f.enabled = append(f.enabled, name)
+	if f.onToggle != nil {
+		f.onToggle(name)
+	}
+	return f.toggleErr
+}
+
+func (f *fakeDaemon) Disable(name string) error {
+	f.disabled = append(f.disabled, name)
+	if f.onToggle != nil {
+		f.onToggle(name)
+	}
+	return f.toggleErr
+}
+
+func (f *fakeDaemon) Restart(name string) error {
+	f.restarted = append(f.restarted, name)
+	if f.onToggle != nil {
+		f.onToggle(name)
+	}
+	return f.toggleErr
 }
 
 func runSession(t *testing.T, dial func() (DaemonClient, error), lines ...string) []map[string]any {

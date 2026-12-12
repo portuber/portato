@@ -10,13 +10,19 @@ import (
 	"github.com/portuber/portato/internal/mcp"
 )
 
+var mcpReadOnly bool
+
 var mcpCmd = &cobra.Command{
 	Use:           "mcp",
-	Short:         "Run a stdio MCP server exposing read-only tuber tools",
+	Short:         "Run a stdio MCP server exposing tuber tools (read-only with --readonly)",
 	Args:          cobra.NoArgs,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE:          mcpRunE,
+}
+
+func init() {
+	mcpCmd.Flags().BoolVar(&mcpReadOnly, "readonly", false, "serve only the read-only tools (no enable_tuber, disable_tuber, restart_tuber)")
 }
 
 func mcpRunE(cmd *cobra.Command, _ []string) error {
@@ -24,9 +30,10 @@ func mcpRunE(cmd *cobra.Command, _ []string) error {
 	defer stop()
 
 	srv := mcp.New(mcp.Options{
-		In:      cmd.InOrStdin(),
-		Out:     cmd.OutOrStdout(),
-		Version: version,
+		In:       cmd.InOrStdin(),
+		Out:      cmd.OutOrStdout(),
+		Version:  version,
+		ReadOnly: mcpReadOnly,
 		Dial: func() (mcp.DaemonClient, error) {
 			return dialDaemon()
 		},

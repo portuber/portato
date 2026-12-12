@@ -15,23 +15,23 @@ Stage two of the MCP server (see Phase 61). The daemon side is complete: `client
 
 ## Tasks
 
-- [ ] `enable_tuber`, `disable_tuber`, `restart_tuber`: exactly one of `name` or `tag`, the same contract as the CLI. A tag acts on every tuber that carries it and returns one result per tuber; a tag that matches nothing is an error.
-- [ ] `enable_tuber` and `restart_tuber` wait for the tunnel to settle: until it is connected, until a host-key decision is pending, or until `wait_seconds` pass (default 15, max 60). The result carries the state and the error text. `disable_tuber` returns the `off` state.
-- [ ] An unknown host key is reported as host + fingerprint with the instruction to accept it in the TUI. No tool accepts a key.
-- [ ] `--readonly`: the mutating tools are not registered, so they are absent from `tools/list` and a call to one is rejected.
-- [ ] Explicit annotations: `readOnlyHint` on the read-only tools, `idempotentHint` on enable and disable, `destructiveHint: false` on all. The descriptions of enable and disable say that the state is saved to `config.yaml`.
-- [ ] Tests over an in-process daemon and the `internal/sshtest` fixture: enable reaches connected, a failed dial returns the error text, an unknown host key returns the pending-host result, `--readonly` lists no toggle tool.
-- [ ] README: say which snippet to recommend, full or `--readonly`. SPEC: the tool table.
+- [x] `enable_tuber`, `disable_tuber`, `restart_tuber`: exactly one of `name` or `tag`, the same contract as the CLI. A tag acts on every tuber that carries it and returns one result per tuber; a tag that matches nothing is an error.
+- [x] `enable_tuber` and `restart_tuber` wait for the tunnel to settle: until it is connected, until a host-key decision is pending, or until `wait_seconds` pass (default 15, max 60). The result carries the state and the error text. `disable_tuber` returns the `off` state.
+- [x] An unknown host key is reported as host + fingerprint with the instruction to accept it in the TUI. No tool accepts a key.
+- [x] `--readonly`: the mutating tools are not registered, so they are absent from `tools/list` and a call to one is rejected.
+- [x] Explicit annotations: `readOnlyHint` on the read-only tools, `idempotentHint` on enable and disable, `destructiveHint: false` on all. The descriptions of enable and disable say that the state is saved to `config.yaml`.
+- [x] Tests over an in-process daemon and the `internal/sshtest` fixture: enable reaches connected, a failed dial returns the error text, an unknown host key returns the pending-host result, `--readonly` lists no toggle tool.
+- [x] README: say which snippet to recommend, full or `--readonly`. SPEC: the tool table.
 
 ## Definition of Done
 
-- [ ] `enable_tuber` on a configured tuber returns `connected` only after the tunnel is up (in-process SSH server), and returns the error text when the dial fails.
-- [ ] With an unknown host key the result carries host, fingerprint and the TUI hint, and `known_hosts` is unchanged after the call.
-- [ ] `--tag` returns one result per matching tuber.
-- [ ] With `--readonly`, `tools/list` has no toggle tool and a call to one is rejected.
-- [ ] enable and disable flip `enabled` in `config.yaml`; restart does not write to it.
-- [ ] README and SPEC are updated.
-- [ ] `make fmt && make vet && make test && make lint` clean.
+- [x] `enable_tuber` on a configured tuber returns `connected` only after the tunnel is up (in-process SSH server), and returns the error text when the dial fails.
+- [x] With an unknown host key the result carries host, fingerprint and the TUI hint, and `known_hosts` is unchanged after the call.
+- [x] `--tag` returns one result per matching tuber.
+- [x] With `--readonly`, `tools/list` has no toggle tool and a call to one is rejected.
+- [x] enable and disable flip `enabled` in `config.yaml`; restart does not write to it.
+- [x] README and SPEC are updated.
+- [x] `make fmt && make vet && make test && make lint` clean.
 
 ## Verification
 

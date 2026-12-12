@@ -66,8 +66,9 @@ portato restart <name> -> CLI: restart a tunnel
 portato reload         -> CLI: force the running daemon to re-read config.yaml (Phase 28)
 portato stop           -> CLI: gracefully stop the running daemon — SIGTERM via the marker PID (Phase 27)
 portato mcp            -> stdio MCP server (JSON-RPC 2.0, hand-written protocol layer, no MCP SDK in the
-                           binary). Exposes read-only tools (`list_tubers`, `get_tuber_logs`) backed by
-                           the running daemon; never starts the daemon (Phase 61; contract below)
+                           binary). Read-only tools (`list_tubers`, `get_tuber_logs`) plus the toggle tools
+                           (`enable_tuber`, `disable_tuber`, `restart_tuber`) backed by the running daemon;
+                           `--readonly` drops the toggles; never starts the daemon (Phases 61-62; contract below)
 portato socket-path    -> CLI: print where the daemon IPC socket and token file live plus the binary
                            version (client discovery precedence: --socket/PORTATO_SOCKET -> marker ->
                            runtime path; computed without a running daemon). `--json`: one JSON document
@@ -161,17 +162,21 @@ doctor tool reads them; `internal/cmd` imports `internal/mcp`, so the
 findings cannot live there). The exit code is unchanged: non-zero on any
 failed check.
 
-### MCP server contract (`portato mcp`, Phase 61)
+### MCP server contract (`portato mcp`, Phases 61-62)
 
 `portato mcp` is one more client of the daemon, next to the TUI, the VS Code
 extension and the CLI. It speaks MCP over stdio (newline-delimited JSON-RPC
-2.0) and reads the daemon through the same calls as the CLI, `GET /tubers` and
-`GET /logs`. It adds no IPC endpoint.
+2.0) and talks to the daemon through the same calls as the CLI: `GET /tubers`,
+`GET /logs`, and the toggle calls `POST /tubers/{name}/enable|disable|restart`.
+It adds no IPC endpoint.
 
-| Tool | Arguments | Reads | Returns |
-|------|-----------|-------|---------|
+| Tool | Arguments | Daemon calls | Returns |
+|------|-----------|--------------|---------|
 | `list_tubers` | none | `GET /tubers` | `{"tubers": [...]}`: name, type, state, local and remote address, error, tags, and a pending unknown host key as host + fingerprint |
 | `get_tuber_logs` | `name` (required), `lines` | `GET /tubers`, `GET /logs` | `{"lines": [...]}`: the most recent log entries at Info or above for that tuber |
+| `enable_tuber` | `name` or `tag` (exactly one), `wait_seconds` | `GET /tubers`, `POST /tubers/{name}/enable` | `{"tubers": [...]}`: one entry per tuber with the settled state |
+| `disable_tuber` | `name` or `tag` (exactly one) | `GET /tubers`, `POST /tubers/{name}/disable` | `{"tubers": [...]}`: the off state per tuber |
+| `restart_tuber` | `name` or `tag` (exactly one), `wait_seconds` | `GET /tubers`, `POST /tubers/{name}/restart` | `{"tubers": [...]}`: one entry per tuber with the settled state |
 
 - `lines` defaults to 50 and is capped at 200. Entries below Info are dropped:
   the ring's Debug lines name the destination of every forwarded connection.
@@ -179,9 +184,28 @@ extension and the CLI. It speaks MCP over stdio (newline-delimited JSON-RPC
   `GET /tubers` first, so a misspelled name is a tool error that names the
   argument, not an empty list; a tuber that exists but has logged nothing at
   Info or above does return `{"lines": []}`.
-- Both tools are read-only (`readOnlyHint: true`) and need a running daemon.
-  Without one the server still starts and every call returns a tool error that
-  carries the daemon-down hint. The server never starts or stops the daemon.
+- The toggle tools follow the CLI enable/disable/restart contract: exactly one
+  of `name` or `tag` (both, or neither, is a tool error naming the arguments),
+  a `tag` acts on every tuber that carries it (case-insensitive exact, like
+  `--tag`) and returns one result per tuber, and a tag that matches nothing is
+  a tool error. `enable_tuber` and `restart_tuber` wait through the Phase 54
+  poll (the same one `portato wait` uses, ending additionally on a pending
+  host key) until the tuber is connected, a host-key decision is pending, or
+  `wait_seconds` pass (default 15, capped at 60); the result carries the state
+  and the error text. `disable_tuber` returns the off state without waiting.
+  Persistence is the daemon's own: enable and disable save `enabled` to
+  `config.yaml`, restart does not write it.
+- An unknown host key is reported as host and fingerprint with the instruction
+  to accept it in the TUI; no tool accepts a key, so `known_hosts` never
+  changes through MCP.
+- Every tool needs a running daemon. Without one the server still starts and
+  every call returns a tool error that carries the daemon-down hint. The
+  server never starts or stops the daemon.
+- Annotations are explicit: `readOnlyHint: true` on the read-only tools,
+  `idempotentHint` on enable and disable, `destructiveHint: false` on all.
+- `--readonly` leaves the mutating tools out of `tools/list` and a call to one
+  is rejected as an unknown tool (-32602). It is the only guarantee portato
+  itself makes; annotations are hints each client decides whether to act on.
 - An invalid argument is a tool error (`isError: true`) whose text names the
   argument, so a model can correct itself; an unknown tool is a protocol error
   (-32602).
@@ -223,7 +247,7 @@ portato/
 │   │   └── server.go
 │   ├── client/                # HTTP client with a unix-socket dialer
 │   │   └── client.go
-│   ├── mcp/                   # stdio MCP server: hand-written JSON-RPC layer + tool registry (Phase 61)
+│   ├── mcp/                   # stdio MCP server: hand-written JSON-RPC layer + tool registry (Phases 61-62)
 │   │   ├── server.go
 │   │   └── tools.go
 │   ├── tui/                   # bubbletea: model/update/view/styles

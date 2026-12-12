@@ -44,7 +44,7 @@ The single binary works in several modes:
 | `portato set <name>`        | Update only the given fields of a tunnel (everything else carries over untouched) |
 | `portato rm <name>`         | Remove a tunnel (asks unless `--yes`) |
 | `portato stop`               | Stop the running daemon (graceful, via SIGTERM)                     |
-| `portato mcp`                | Run a stdio MCP server exposing read-only tuber tools (`list_tubers`, `get_tuber_logs`) |
+| `portato mcp`                | Run a stdio MCP server for AI agents: read-only tuber tools plus enable/disable/restart (`--readonly` drops the toggles) |
 | `portato install`            | Install system autostart (launchd / systemd --user / SCM on Windows)|
 | `portato uninstall`          | Remove system autostart                                             |
 | `portato add-identity <path>`| Cache a passphrase for a passphrase-protected SSH key (OS keyring)  |
@@ -165,14 +165,27 @@ removes a tunnel for good.
 
 #### MCP server (`portato mcp`)
 
-`portato mcp` runs a stdio Model Context Protocol server exposing read-only
-tools (`list_tubers`, `get_tuber_logs`) backed by the running daemon. It never
-starts the daemon and never exposes secrets, host-key acceptance, raw config,
-or tunnel deletion.
+`portato mcp` runs a stdio Model Context Protocol server backed by the running
+daemon: the read-only tools (`list_tubers`, `get_tuber_logs`) plus the toggle
+tools `enable_tuber`, `disable_tuber` and `restart_tuber` (one tuber or a
+`tag`; enable and restart wait for the resulting state, a pending host key is
+reported with its fingerprint). It never starts the daemon and never exposes
+secrets, host-key acceptance, raw config, or tunnel deletion.
+
+`portato mcp --readonly` serves only the read-only tools: the toggle tools are
+absent from `tools/list` and a call to one is rejected. Which to pick:
+
+- **Full server (recommended for your own machine).** The toggle tools are the
+  point: an agent can bring a dropped tunnel back up, or disable one for the
+  night, without you. Enable and disable persist to `config.yaml`; restart
+  does not write it.
+- **`--readonly`** when the client is shared or less trusted: the agent can
+  inspect status and logs, and everything it can do changes nothing.
 
 The snippets below assume `portato` is on the `PATH` of the client. A desktop
 editor usually does not see the shell's `PATH`, so give the absolute path
-there (`which portato`).
+there (`which portato`). For a read-only server, add `--readonly` to the args
+(`"args": ["mcp", "--readonly"]`).
 
 **Claude Code** (`.mcp.json` or `claude mcp add portato -- portato mcp`):
 

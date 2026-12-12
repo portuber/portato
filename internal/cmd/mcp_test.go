@@ -99,8 +99,8 @@ func TestMCPNoDaemon(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"get_tuber_logs", "list_tubers"}) {
-		t.Fatalf("tools = %v, want get_tuber_logs and list_tubers", names)
+	if !slices.Equal(names, []string{"disable_tuber", "enable_tuber", "get_tuber_logs", "list_tubers", "restart_tuber"}) {
+		t.Fatalf("tools = %v, want the two read-only tools plus the three toggle tools", names)
 	}
 
 	calls := []struct {
@@ -109,6 +109,7 @@ func TestMCPNoDaemon(t *testing.T) {
 	}{
 		{"list_tubers", nil},
 		{"get_tuber_logs", map[string]any{"name": "db"}},
+		{"enable_tuber", map[string]any{"name": "db"}},
 	}
 	for _, call := range calls {
 		res, err := sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: call.name, Arguments: call.args})
@@ -124,6 +125,50 @@ func TestMCPNoDaemon(t *testing.T) {
 				t.Errorf("%s error text %q missing %q", call.name, text, want)
 			}
 		}
+	}
+
+	if err := sess.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 0 {
+		t.Fatalf("expected exit code 0, got %v", cmd.ProcessState)
+	}
+}
+
+func TestMCPReadonlyFlag(t *testing.T) {
+	_, env := isolatedMCPEnv(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	cmd := helperCmd(env, "mcp", "--readonly")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	cl := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+	sess, err := cl.Connect(ctx, &sdkmcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatalf("Connect failed: %v (stderr: %s)", err, stderr.String())
+	}
+
+	listRes, err := sess.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools failed: %v", err)
+	}
+	names := make([]string, 0, len(listRes.Tools))
+	for _, tool := range listRes.Tools {
+		names = append(names, tool.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"get_tuber_logs", "list_tubers"}) {
+		t.Fatalf("tools = %v, want only the read-only tools under --readonly", names)
+	}
+
+	// A call to a mutating tool is rejected with the unknown-tool protocol
+	// error: the tool is not registered under --readonly.
+	_, err = sess.CallTool(ctx, &sdkmcp.CallToolParams{Name: "enable_tuber", Arguments: map[string]any{"name": "db"}})
+	if err == nil || !strings.Contains(err.Error(), "unknown tool") {
+		t.Fatalf("CallTool(enable_tuber) err = %v, want the unknown-tool rejection", err)
 	}
 
 	if err := sess.Close(); err != nil {

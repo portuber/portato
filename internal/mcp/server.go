@@ -30,16 +30,26 @@ var supportedVersions = map[string]bool{
 	"2025-06-18": true,
 }
 
+// DaemonClient is the daemon surface the MCP tools use. It is satisfied by
+// internal/client.Client and by test fakes; the mutating calls are the same
+// ones the CLI enable/disable/restart commands make.
 type DaemonClient interface {
 	List() ([]forward.Status, error)
 	Logs(name string) ([]routelog.Entry, error)
+	Enable(name string) error
+	Disable(name string) error
+	Restart(name string) error
 }
 
+// Options configures a Server. ReadOnly drops the mutating tools (Phase 62):
+// they are neither registered nor callable, so tools/list carries only the
+// read-only ones.
 type Options struct {
-	In      io.Reader
-	Out     io.Writer
-	Version string
-	Dial    func() (DaemonClient, error)
+	In       io.Reader
+	Out      io.Writer
+	Version  string
+	Dial     func() (DaemonClient, error)
+	ReadOnly bool
 }
 
 type Server struct {
@@ -47,6 +57,7 @@ type Server struct {
 	out         io.Writer
 	version     string
 	dial        func() (DaemonClient, error)
+	readonly    bool
 	tools       []toolDef
 	toolsByName map[string]toolDef
 
@@ -109,6 +120,7 @@ func New(opts Options) *Server {
 		out:               opts.Out,
 		version:           opts.Version,
 		dial:              opts.Dial,
+		readonly:          opts.ReadOnly,
 		toolsByName:       make(map[string]toolDef),
 		inflight:          make(map[string]context.CancelFunc),
 		negotiatedVersion: protocolLatest,
