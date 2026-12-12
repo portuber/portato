@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -50,8 +51,11 @@ func TestUpdateCheckAvailable(t *testing.T) {
 	t.Cleanup(func() { version = old })
 
 	out, err := runUpdateCmd(t, "check")
-	if err != nil {
-		t.Fatalf("check: %v", err)
+	if got := ExitCode(err); got != ExitUpdateAvailable {
+		t.Fatalf("check: exit code %d, want %d (update available; err=%v)", got, ExitUpdateAvailable, err)
+	}
+	if err != nil && err.Error() != "" {
+		t.Errorf("an available verdict must not double-print (stdout is all): %q", err.Error())
 	}
 	for _, want := range []string{"current:  1.6.1", "latest:   v9.9.9", "update available: v1.6.1 -> v9.9.9", "https://example.com/v9.9.9"} {
 		if !strings.Contains(out, want) {
@@ -89,8 +93,8 @@ func TestUpdateCheckDevBuild(t *testing.T) {
 	t.Cleanup(func() { version = old })
 
 	out, err := runUpdateCmd(t, "check")
-	if err != nil {
-		t.Fatalf("check: %v", err)
+	if got := ExitCode(err); got != ExitNotComparable {
+		t.Fatalf("check: exit code %d, want %d (a dev build is not comparable; err=%v)", got, ExitNotComparable, err)
 	}
 	for _, want := range []string{"current:  dev", "not a release version (not comparable)"} {
 		if !strings.Contains(out, want) {
@@ -101,6 +105,58 @@ func TestUpdateCheckDevBuild(t *testing.T) {
 	cache, _ := update.LoadCache()
 	if cache.Latest != "" {
 		t.Errorf("cache.Latest = %q, want empty for a not-comparable current", cache.Latest)
+	}
+}
+
+func TestUpdateCheckJSON(t *testing.T) {
+	updateTestConfig(t)
+	serveRelease(t, "v9.9.9")
+	old := version
+	version = "1.6.1"
+	t.Cleanup(func() { version = old })
+	saved := updateCheckJSON
+	updateCheckJSON = true
+	t.Cleanup(func() { updateCheckJSON = saved })
+
+	out, err := runUpdateCmd(t, "check")
+	if got := ExitCode(err); got != ExitUpdateAvailable {
+		t.Fatalf("check --json: exit code %d, want %d (err=%v)", got, ExitUpdateAvailable, err)
+	}
+	var doc checkVerdictJSON
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("check --json output does not parse: %v\n%s", err, out)
+	}
+	if doc.Current != "1.6.1" || doc.Latest != "v9.9.9" || doc.Verdict != "update-available" || doc.URL != "https://example.com/v9.9.9" {
+		t.Errorf("doc = %+v, want the full verdict document", doc)
+	}
+	// No text lines leak into the JSON stream.
+	for _, leak := range []string{"current:", "latest:", "update available"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("text line %q leaked into --json output:\n%s", leak, out)
+		}
+	}
+}
+
+func TestUpdateCheckJSONUpToDate(t *testing.T) {
+	updateTestConfig(t)
+	serveRelease(t, "v1.6.1")
+	old := version
+	version = "1.6.1"
+	t.Cleanup(func() { version = old })
+	saved := updateCheckJSON
+	updateCheckJSON = true
+	t.Cleanup(func() { updateCheckJSON = saved })
+
+	out, err := runUpdateCmd(t, "check")
+	if err != nil {
+		t.Fatalf("check --json up-to-date: %v", err)
+	}
+	var doc checkVerdictJSON
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("check --json output does not parse: %v\n%s", err, out)
+	}
+	if doc.Verdict != "up-to-date" {
+		t.Errorf("verdict = %q, want up-to-date\n%s", doc.Verdict, out)
 	}
 }
 

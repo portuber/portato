@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -49,8 +50,13 @@ var updateCheckCmd = &cobra.Command{
 	Long: `Fetch the latest release from GitHub and compare it with the running
 binary. Works regardless of consent and cache age — an explicit check.
 
-Exit code 0 both when up to date and when an update is available;
-non-zero only on error (network, rate limit, malformed response).`,
+Exit codes: 0 up to date; 10 update available; 11 not comparable (a dev
+build, or a latest tag that is not a strict vX.Y.Z); 1 on error (network,
+rate limit, malformed response). --json emits one document instead of the
+text: {"current","latest","verdict","url"} with the verdict up-to-date |
+update-available | not-comparable. The verdict codes are a separate class
+from the tunnel codes of status/wait and are CLI stability surface
+(docs/SPEC.md section 3, "CLI exit codes").`,
 	RunE: updateCheckRunE,
 }
 
@@ -102,6 +108,7 @@ Exactly one of on|off|ask is required.`,
 
 func init() {
 	updateCmd.AddCommand(updateCheckCmd, updateConsentCmd, updateApplyCmd)
+	updateCheckCmd.Flags().BoolVar(&updateCheckJSON, "json", false, "emit the verdict as one JSON document (machine-readable)")
 	updateApplyCmd.Flags().BoolVar(&applyYes, "yes", false, "skip the confirmation prompt (required in a non-TTY)")
 	updateApplyCmd.Flags().BoolVar(&applyForce, "force", false, "override the package-manager refusal (never skips the checksum)")
 	updateApplyCmd.Flags().BoolVar(&applyDry, "dry-run", false, "show the plan, touch nothing")
@@ -284,6 +291,10 @@ var (
 	GOARCH = runtime.GOARCH
 )
 
+// updateCheckJSON is set by --json (Phase 54): the verdict renders as one
+// JSON document instead of the text lines.
+var updateCheckJSON bool
+
 func updateCheckRunE(cmd *cobra.Command, _ []string) error {
 	out := cmd.OutOrStdout()
 	rel, err := fetchLatest(cmd.Context(), checkTimeout)
@@ -293,22 +304,67 @@ func updateCheckRunE(cmd *cobra.Command, _ []string) error {
 
 	cur, curOK := update.ParseVersion(version)
 	latest, latestOK := update.ParseVersion(rel.Version)
-	fmt.Fprintf(out, "current:  %s\n", version)
-	fmt.Fprintf(out, "latest:   %s\n", rel.Version)
 
+	// The verdict drives both outputs and the Phase-54 exit code: 0
+	// up-to-date, 10 update-available, 11 not-comparable. The cache is fed
+	// only by comparable verdicts, so a dev build never poisons it.
+	verdict := "up-to-date"
 	switch {
-	case !latestOK:
-		fmt.Fprintf(out, "release %q is not a strict vX.Y.Z; see %s\n", rel.Version, rel.URL)
-	case !curOK:
-		fmt.Fprintf(out, "current build is not a release version (not comparable); see %s\n", rel.URL)
+	case !curOK || !latestOK:
+		verdict = "not-comparable"
 	case cur.Compare(latest) < 0:
-		fmt.Fprintf(out, "update available: %s -> %s\n  %s\n", cur, latest, rel.URL)
-		writeCheckCache(rel.Version)
-	default:
-		fmt.Fprintln(out, "up to date")
+		verdict = "update-available"
+	}
+	if verdict != "not-comparable" {
 		writeCheckCache(rel.Version)
 	}
-	return nil
+
+	if updateCheckJSON {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(checkVerdictJSON{
+			Current: version,
+			Latest:  rel.Version,
+			Verdict: verdict,
+			URL:     rel.URL,
+		}); err != nil {
+			return fmt.Errorf("update check: encode json: %w", err)
+		}
+	} else {
+		fmt.Fprintf(out, "current:  %s\n", version)
+		fmt.Fprintf(out, "latest:   %s\n", rel.Version)
+	}
+
+	switch verdict {
+	case "not-comparable":
+		if !updateCheckJSON {
+			if !latestOK {
+				fmt.Fprintf(out, "release %q is not a strict vX.Y.Z; see %s\n", rel.Version, rel.URL)
+			} else {
+				fmt.Fprintf(out, "current build is not a release version (not comparable); see %s\n", rel.URL)
+			}
+		}
+		return exitErr(ExitNotComparable, nil)
+	case "update-available":
+		if !updateCheckJSON {
+			fmt.Fprintf(out, "update available: %s -> %s\n  %s\n", cur, latest, rel.URL)
+		}
+		return exitErr(ExitUpdateAvailable, nil)
+	default:
+		if !updateCheckJSON {
+			fmt.Fprintln(out, "up to date")
+		}
+		return nil
+	}
+}
+
+// checkVerdictJSON is the --json document of update check: the two versions,
+// the machine verdict and the release URL.
+type checkVerdictJSON struct {
+	Current string `json:"current"`
+	Latest  string `json:"latest"`
+	Verdict string `json:"verdict"`
+	URL     string `json:"url"`
 }
 
 // fetchLatest wraps the client call with a timeout. Exported-by-convention
