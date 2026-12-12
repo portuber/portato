@@ -4,15 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/portuber/portato/internal/client"
 	"github.com/portuber/portato/internal/daemon"
+	"github.com/portuber/portato/internal/doctor"
 )
 
 var stopCmd = &cobra.Command{
@@ -42,8 +40,10 @@ var (
 	// (alive PID, unreachable socket) and to poll for its exit.
 	stopPidAlive = daemon.PidAlive
 	// stopProcessIsPortato guards wedged recovery against PID reuse: only
-	// signal a PID that is actually a portato process.
-	stopProcessIsPortato = processIsPortato
+	// signal a PID that is actually a portato process. The helper itself
+	// lives in internal/doctor (Phase 54); the doctor corpus and stop share
+	// it through the same definition.
+	stopProcessIsPortato = doctor.ProcessIsPortato
 )
 
 // stopRunE gracefully terminates the running daemon. The normal path resolves
@@ -140,18 +140,4 @@ func stopWedgedDaemon(pid int) error {
 		time.Sleep(stopPollInterval)
 	}
 	return fmt.Errorf("daemon did not stop within %s (pid %d); try kill -KILL %d", stopTimeout, pid, pid)
-}
-
-// processIsPortato reports whether pid is a running portato process, best
-// effort, via `ps`. It guards wedged-daemon recovery against PID reuse (a dead
-// daemon whose PID the OS reassigned to an unrelated process). A false negative
-// only skips recovery — it never causes a wrong signal. The wedged scenario is
-// unix-specific (macOS), so the windows lack of `ps` (a false negative) simply
-// falls through to "no daemon running", which is correct there.
-func processIsPortato(pid int) bool {
-	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "comm=").Output()
-	if err != nil {
-		return false
-	}
-	return strings.Contains(string(out), "portato")
 }

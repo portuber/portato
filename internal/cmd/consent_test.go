@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/portuber/portato/internal/config"
+	"github.com/portuber/portato/internal/doctor"
 	"github.com/portuber/portato/internal/update"
 )
 
@@ -195,14 +196,18 @@ func TestDoctorUpdateLine(t *testing.T) {
 				version = tc.version
 			}
 			t.Cleanup(func() { version = oldVer })
-			doctorExecutable = func() (string, error) { return tc.exe, nil }
-			if tc.exe == "" {
-				doctorExecutable = prevExe
+			exeFn := prevExe
+			if tc.exe != "" {
+				exeFn = func() (string, error) { return tc.exe, nil }
 			}
 
 			out := &strings.Builder{}
-			d := newDoctor(out)
-			checkUpdate(d, path)
+			doctor.Run(doctor.Options{
+				ConfigPath: path,
+				Version:    version,
+				Out:        out,
+				Executable: exeFn,
+			})
 			s := out.String()
 			if !strings.Contains(s, tc.want) {
 				t.Errorf("doctor line = %q, want %q", s, tc.want)

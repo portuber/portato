@@ -1,6 +1,6 @@
 //go:build windows
 
-package cmd
+package doctor
 
 import (
 	"github.com/portuber/portato/internal/service"
