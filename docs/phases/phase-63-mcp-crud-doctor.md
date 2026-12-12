@@ -1,7 +1,7 @@
 ---
 phase: 63
 title: "MCP server: add/update tools + `doctor`"
-status: todo
+status: in-progress
 depends_on: [54, 61]
 ---
 
